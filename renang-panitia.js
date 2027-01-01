@@ -150,6 +150,11 @@ document.addEventListener("DOMContentLoaded", () => {
     else{const center=Math.ceil(count/2);out.push(center);for(let d=1;out.length<count;d++){if(center-d>=1)out.push(center-d);if(center+d<=count)out.push(center+d);}}
     return out;
   }
+  async function ensureScheduleLink(eventId,sessionId){
+    if(!sessionId)return;
+    const {error}=await db.from("swim_session_events").insert({meet_id:state.meetId,session_id:sessionId,event_id:eventId});
+    if(error&&error.code!=="23505")throw error;
+  }
   async function makeAutoHeats(event){
     event.preventDefault();msg("autoHeatMessage","");
     if(!allowed("can_manage_heats"))return;
@@ -177,6 +182,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const inserted=await db.from("swim_lanes").insert(laneRows);
         if(inserted.error)throw inserted.error;
       }
+      await ensureScheduleLink(eid,sessionId);
       msg("autoHeatMessage","Berhasil membuat "+created.length+" heat untuk "+entries.length+" peserta. Heat tercepat berada pada nomor terakhir.");
       await loadData();
     }catch(e){
@@ -224,6 +230,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const lanes=qualified.map((x,index)=>({heat_id:h.id,lane_number:order[index],entry_id:x.lane.entry_id}));
       const inserted=await db.from("swim_lanes").insert(lanes);
       if(inserted.error)throw inserted.error;
+      await ensureScheduleLink(race.id,$("#finalSession").value||null);
       msg("finalHeatMessage","Heat final berhasil dibuat dari "+q+" peserta terbaik.");
       await loadData();
     }catch(e){
@@ -238,8 +245,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const eid=$("#manualEvent").value,num=Number($("#manualHeatNo").value),round=$("#manualRound").value;
     if(!eid||!Number.isInteger(num)||num<1){msg("manualHeatMessage","Nomor lomba dan nomor heat wajib valid.",true);return;}
     try{
-      const h=await run(db.from("swim_heats").insert({meet_id:state.meetId,event_id:eid,session_id:$("#manualSession").value||null,
+      const sessionId=$("#manualSession").value||null;
+      const h=await run(db.from("swim_heats").insert({meet_id:state.meetId,event_id:eid,session_id:sessionId,
         round_type:round,heat_number:num,status:"scheduled"}).select("id").single(),"Membuat heat manual");
+      await ensureScheduleLink(eid,sessionId);
       msg("manualHeatMessage","Heat manual berhasil dibuat. Silakan tempatkan atlet pada lintasan.");
       $("#manualHeatNo").value=String(num+1);await loadData();$("#manualLaneHeat").value=h.id;
     }catch(e){msg("manualHeatMessage",fail(e),true);}
