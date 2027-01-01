@@ -28,7 +28,7 @@ document.addEventListener("DOMContentLoaded",()=>{
     $("#meetInfo").innerHTML='<div class="swim-public-info-card"><div><span class="swim-kicker">'+esc(meet.organizer||"PENYELENGGARA")+'</span><h2>'+esc(meet.name)+'</h2><p>'+esc(meet.venue||"Lokasi belum ditentukan")+' · '+esc(meet.city||"")+' '+esc(meet.province||"")+'</p><p>'+esc(dateLabel(meet.start_date))+(meet.end_date?" — "+esc(dateLabel(meet.end_date)):"")+'</p></div><div class="swim-public-info-metrics"><b>'+meet.pool_length_m+' m</b><small>Kolam</small><b>'+meet.lane_count+'</b><small>Lintasan</small></div></div>';
     try{
       const qs=await Promise.all([
-        db.from("swim_public_schedule").select("*").eq("meet_id",state.meetId).order("session_date").order("sort_order"),
+        db.from("swim_public_schedule").select("*").eq("meet_id",state.meetId).order("session_date").order("sort_order").order("event_sort_order"),
         db.from("swim_public_participants").select("*").eq("meet_id",state.meetId).order("full_name"),
         db.from("swim_public_results").select("*").eq("meet_id",state.meetId).order("time_ms"),
         db.from("swim_public_medals").select("*").eq("meet_id",state.meetId).order("rank")
@@ -54,16 +54,16 @@ document.addEventListener("DOMContentLoaded",()=>{
   }
   function renderResults(){
     const grouped=new Map();
-    state.results.forEach(r=>{const key=r.event_id;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(r);});
+    state.results.forEach(r=>{const key=r.event_id+"|"+r.round_type;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(r);});
     const rows=[];
     for(const items of grouped.values()){
       items.sort((a,b)=>Number(a.time_ms)-Number(b.time_ms));
       let last=null,rank=0;
       items.forEach((r,i)=>{if(r.time_ms!==last){rank=i+1;last=r.time_ms;}
-        rows.push('<tr><td>'+rank+'</td><td>'+esc(r.event_code||"")+'</td><td>'+esc(r.ku||"")+'</td><td>'+esc(r.full_name)+'</td><td>'+esc(r.club_name||"—")+'</td><td>'+esc(fmtTime(r.time_ms))+'</td><td>'+esc(r.lane_number)+'</td></tr>');
+        rows.push('<tr><td>'+rank+'</td><td>'+esc(r.event_code||"")+'</td><td>'+esc(r.ku||"")+'</td><td>'+esc(r.round_type==="prelim"?"Penyisihan":r.round_type==="final"?"Final":r.round_type==="timed_final"?"Timed Final":"Swim-off")+'</td><td>'+esc(r.heat_number)+'</td><td>'+esc(r.full_name)+'</td><td>'+esc(r.club_name||"—")+'</td><td>'+esc(fmtTime(r.time_ms))+'</td><td>'+esc(r.lane_number)+'</td></tr>');
       });
     }
-    $("#resultTable").innerHTML=table(["Peringkat","Nomor","KU","Atlet","Klub","Waktu","Lintasan"],rows);
+    $("#resultTable").innerHTML=table(["Peringkat","Nomor","KU","Babak","Heat","Atlet","Klub","Waktu","Lintasan"],rows);
   }
   function renderMedals(){
     const rows=state.medals.map(m=>'<tr><td>'+esc(medal(m.medal_type))+'</td><td>'+esc(m.event_code||"")+'</td><td>'+esc(m.ku||"")+'</td><td>'+esc(m.full_name)+'</td><td>'+esc(m.club_name||"—")+'</td><td>'+esc(m.school_name||"—")+'</td></tr>');
