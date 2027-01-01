@@ -34,6 +34,14 @@
 <form id="autoHeatForm" class="swim-form swim-card-form"><h3>Pembagian Heat Otomatis</h3><label>Nomor Perlombaan<select id="autoEvent" required></select></label><label>Sesi<select id="autoSession"><option value="">Tidak ditentukan</option></select></label><button class="swim-btn swim-btn-primary" type="submit">Buat Heat Otomatis</button><p id="autoHeatMessage" class="swim-message"></p><small class="swim-muted">Atlet dikelompokkan berdasarkan waktu awal; heat tercepat ditempatkan pada urutan heat terakhir.</small></form>
 <form id="manualHeatForm" class="swim-form swim-card-form"><h3>Buat Heat Manual</h3><label>Nomor Perlombaan<select id="manualEvent" required></select></label><label>Jenis Babak<select id="manualRound"><option value="prelim">Penyisihan</option><option value="final">Final</option><option value="timed_final">Timed Final</option><option value="swim_off">Swim-off</option></select></label><label>Nomor Heat<input id="manualHeatNo" type="number" min="1" value="1" required></label><label>Sesi<select id="manualSession"><option value="">Tidak ditentukan</option></select></label><button class="swim-btn swim-btn-primary" type="submit">Buat Heat</button><p id="manualHeatMessage" class="swim-message"></p></form>
 </div>
+<form id="finalHeatForm" class="swim-form swim-card-form">
+<h3>Buat Heat Final dari Hasil Penyisihan</h3>
+<label>Nomor Perlombaan<select id="finalEvent" required></select></label>
+<label>Sesi Final<select id="finalSession"><option value="">Tidak ditentukan</option></select></label>
+<button class="swim-btn swim-btn-primary" type="submit">Buat Final dari Peringkat</button>
+<p id="finalHeatMessage" class="swim-message"></p>
+<small class="swim-muted">Hanya peserta dari hasil penyisihan yang lengkap, valid, terverifikasi, dan disetujui. Jika terjadi seri pada batas kelolosan, sistem menahan proses agar ditentukan melalui aturan swim-off.</small>
+</form>
 <form id="manualLaneForm" class="swim-form swim-grid"><h3 class="span-2">Penempatan Lintasan Manual</h3><label>Heat<select id="manualLaneHeat" required></select></label><label>Entri Atlet<select id="manualLaneEntry" required></select></label><label>Nomor Lintasan<input id="manualLaneNo" type="number" min="1" required></label><div class="swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Tempatkan Atlet</button><span id="manualLaneMessage" class="swim-message"></span></div></form>
 <div id="heatTable" class="swim-table-wrap"></div>
 </section>
