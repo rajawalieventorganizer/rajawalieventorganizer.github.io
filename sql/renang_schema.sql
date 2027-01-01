@@ -666,4 +666,34 @@ drop trigger if exists swim_lane_entry_guard on public.swim_lanes;
 create trigger swim_lane_entry_guard before insert or update on public.swim_lanes
 for each row execute function public.swim_validate_lane_entry();
 
+
+-- Batasi kolom hasil yang boleh ditulis langsung oleh petugas pencatat waktu.
+-- Kolom verifikasi, persetujuan, dan publikasi hanya diubah oleh RPC di atas.
+create or replace function public.swim_stamp_result()
+returns trigger language plpgsql set search_path=public,auth,pg_temp as $
+begin
+  if tg_op='INSERT' then
+    new.recorded_by := auth.uid();
+    new.verified_by := null;
+    new.verified_at := null;
+    new.approved_by := null;
+    new.approved_at := null;
+    new.publication_status := 'hidden';
+    new.published_at := null;
+    new.updated_at := now();
+  else
+    new.updated_at := now();
+  end if;
+  return new;
+end $;
+drop trigger if exists swim_result_stamp on public.swim_results;
+create trigger swim_result_stamp before insert or update on public.swim_results
+for each row execute function public.swim_stamp_result();
+
+revoke insert, update on public.swim_results from anon,authenticated;
+grant insert (meet_id,event_id,heat_id,lane_id,time_ms,result_status,dsq_reason,notes)
+  on public.swim_results to authenticated;
+grant update (time_ms,result_status,dsq_reason,notes)
+  on public.swim_results to authenticated;
+
 commit;
