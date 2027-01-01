@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10294b">
+<title>Master Admin Renang | Rajawali Event Organizer</title>
+<link rel="icon" href="logo-rajawali.jpg">
+<link rel="stylesheet" href="renang.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script defer src="supabase-config.js"></script>
+<script defer src="renang-admin.js"></script>
+</head>
+<body class="swim-page">
+<header class="swim-header">
+  <a class="swim-brand" href="index.html"><img src="logo-rajawali.jpg" alt="Logo Rajawali"><span><b>RAJAWALI</b><small>SWIMMING CHAMPIONSHIP</small></span></a>
+  <div class="swim-header-actions"><a class="swim-link-light" href="renang-publik.html">Halaman Publik ↗</a><button id="logoutBtn" class="swim-btn swim-btn-light hidden" type="button">Keluar</button></div>
+</header>
+<main class="swim-shell">
+  <section id="loginCard" class="swim-login-card">
+    <div class="swim-login-mark">🏊</div><span class="swim-kicker">AREA TERBATAS</span>
+    <h1>Master Admin Renang</h1><p>Masuk menggunakan akun Master Admin Rajawali Event Organizer.</p>
+    <form id="loginForm" class="swim-form">
+      <label>Email Admin<input id="loginEmail" type="email" autocomplete="username" required></label>
+      <label>Kata Sandi<input id="loginPassword" type="password" autocomplete="current-password" required></label>
+      <button class="swim-btn swim-btn-primary swim-full" type="submit">Masuk ke Panel</button>
+      <p id="loginMessage" class="swim-message" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section id="adminApp" class="hidden">
+    <div class="swim-page-heading">
+      <div><span class="swim-kicker">PUSAT KENDALI RENANG</span><h1>Master Admin</h1><p>Kelola kejuaraan, KU, atlet, nomor lomba, pendaftaran, dan petugas.</p></div>
+      <span class="swim-chip">MASTER ADMIN</span>
+    </div>
+    <div class="swim-toolbar">
+      <label class="swim-meet-picker">Kejuaraan aktif<select id="activeMeet"></select></label>
+      <a class="swim-btn swim-btn-outline" href="renang-publik.html">Lihat Publik</a>
+    </div>
+    <div class="swim-stats" id="adminStats">
+      <article><small>Klub / Sekolah</small><b id="statOrganizations">0</b></article>
+      <article><small>Atlet</small><b id="statAthletes">0</b></article>
+      <article><small>Nomor Lomba</small><b id="statEvents">0</b></article>
+      <article><small>Entri Peserta</small><b id="statEntries">0</b></article>
+    </div>
+    <nav class="swim-tabs" aria-label="Menu Master Admin">
+      <button class="active" data-panel="panel-overview">Ringkasan</button>
+      <button data-panel="panel-meets">Kejuaraan</button>
+      <button data-panel="panel-organizations">Klub & Sekolah</button>
+      <button data-panel="panel-athletes">Atlet</button>
+      <button data-panel="panel-ku">Kelompok Umur (KU)</button>
+      <button data-panel="panel-events">Nomor Lomba</button>
+      <button data-panel="panel-sessions">Sesi & Jadwal</button>
+      <button data-panel="panel-registration">Pendaftaran / Excel</button>
+      <button data-panel="panel-committee">Panitia</button>
+      <button data-panel="panel-audit">Audit Log</button>
+    </nav>
+
+    <section id="panel-overview" class="swim-panel">
+      <div class="swim-panel-title"><div><h2>Ringkasan Kejuaraan</h2><p>Ringkasan data pada kejuaraan yang sedang dipilih.</p></div></div>
+      <div id="overviewContent" class="swim-overview-grid"></div>
+      <div class="swim-note"><b>Alur pendaftaran:</b> klub atau sekolah mengumpulkan data peserta, kemudian mengirimkan formulir atau file Excel. Data yang lolos validasi masuk ke basis data yang sama.</div>
+    </section>
+
+    <section id="panel-meets" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Data Kejuaraan</h2><p>Setiap kejuaraan memiliki pengaturan kolam, lintasan, dan tanggal acuan KU sendiri.</p></div></div>
+      <form id="meetForm" class="swim-form swim-grid">
+        <input type="hidden" id="meetId">
+        <label class="span-2">Nama Kejuaraan *<input id="meetName" required maxlength="140" placeholder="Contoh: Rajawali Swimming Championship 2027"></label>
+        <label>Slug URL *<input id="meetSlug" required pattern="[a-z0-9-]+" placeholder="rajawali-swimming-2027"></label>
+        <label>Penyelenggara<input id="meetOrganizer" placeholder="Nama penyelenggara"></label>
+        <label>Tempat / Kolam<input id="meetVenue" placeholder="Nama kolam renang"></label>
+        <label>Alamat<input id="meetAddress" placeholder="Alamat lokasi"></label>
+        <label>Kota / Kabupaten<input id="meetCity"></label><label>Provinsi<input id="meetProvince" value="Sumatera Utara"></label>
+        <label>Tanggal Mulai<input id="meetStart" type="date"></label><label>Tanggal Selesai<input id="meetEnd" type="date"></label>
+        <label>Panjang Kolam<select id="meetPool"><option value="25">25 meter</option><option value="50" selected>50 meter</option></select></label>
+        <label>Jumlah Lintasan<input id="meetLanes" type="number" min="1" max="20" value="8" required></label>
+        <label>Tanggal Acuan Usia (KU)<input id="meetAgeDate" type="date"></label>
+        <label>Status Kejuaraan<select id="meetStatus"><option value="draft">Draft</option><option value="registration">Pendaftaran</option><option value="running">Berlangsung</option><option value="completed">Selesai</option><option value="archived">Arsip</option></select></label>
+        <label class="swim-check"><input id="meetPublic" type="checkbox"> Tampilkan ke publik</label>
+        <label class="swim-check"><input id="meetPublicParticipants" type="checkbox" checked> Izinkan daftar peserta publik</label>
+        <div class="span-2 swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Simpan Kejuaraan</button><button class="swim-btn swim-btn-muted" type="button" id="meetReset">Kosongkan</button><span id="meetMessage" class="swim-message"></span></div>
+      </form>
+      <div id="meetTable" class="swim-table-wrap"></div>
+    </section>
+
+    <section id="panel-organizations" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Klub Renang dan Sekolah</h2><p>Data institusi dapat digunakan kembali pada kejuaraan berikutnya.</p></div></div>
+      <div class="swim-two-col">
+        <form id="clubForm" class="swim-form swim-card-form"><h3>Tambah / Edit Klub</h3><input type="hidden" id="clubId">
+          <label>Nama Klub *<input id="clubName" required></label><label>Alamat<input id="clubAddress"></label><label>Kota<input id="clubCity"></label><label>Provinsi<input id="clubProvince"></label><label>Pelatih<input id="clubCoach"></label><label>Kontak<input id="clubContact"></label><label>Nomor HP / WA<input id="clubPhone"></label>
+          <button class="swim-btn swim-btn-primary" type="submit">Simpan Klub</button><p id="clubMessage" class="swim-message"></p>
+        </form>
+        <form id="schoolForm" class="swim-form swim-card-form"><h3>Tambah / Edit Sekolah</h3><input type="hidden" id="schoolId">
+          <label>Nama Sekolah *<input id="schoolName" required></label><label>Alamat<input id="schoolAddress"></label><label>Kota<input id="schoolCity"></label><label>Provinsi<input id="schoolProvince"></label><label>Nama Kontak<input id="schoolContact"></label><label>Nomor HP / WA<input id="schoolPhone"></label>
+          <button class="swim-btn swim-btn-primary" type="submit">Simpan Sekolah</button><p id="schoolMessage" class="swim-message"></p>
+        </form>
+      </div>
+      <div class="swim-two-col"><div><h3>Daftar Klub</h3><div id="clubTable" class="swim-table-wrap"></div></div><div><h3>Daftar Sekolah</h3><div id="schoolTable" class="swim-table-wrap"></div></div></div>
+    </section>
+
+    <section id="panel-athletes" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Data Atlet</h2><p>Data pribadi atlet hanya tersedia bagi petugas berwenang dan tidak ditampilkan pada halaman publik.</p></div></div>
+      <form id="athleteForm" class="swim-form swim-grid">
+        <input type="hidden" id="athleteId">
+        <label>Kode Atlet<input id="athleteCode" placeholder="ID unik klub / atlet"></label>
+        <label>Nama Lengkap *<input id="athleteName" required></label>
+        <label>Jenis Kelamin<select id="athleteSex" required><option value="male">Putra</option><option value="female">Putri</option></select></label>
+        <label>Tanggal Lahir *<input id="athleteDob" type="date" required></label>
+        <label>Klub<select id="athleteClub"><option value="">— Tidak ada —</option></select></label>
+        <label>Sekolah<select id="athleteSchool"><option value="">— Tidak ada —</option></select></label>
+        <label>Pelatih<input id="athleteCoach"></label>
+        <label class="span-2">Catatan Admin<textarea id="athleteNotes" rows="2"></textarea></label>
+        <div class="span-2 swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Simpan Atlet</button><button class="swim-btn swim-btn-muted" type="button" id="athleteReset">Kosongkan</button><span id="athleteMessage" class="swim-message"></span></div>
+      </form>
+      <div class="swim-table-tools"><input id="athleteSearch" type="search" placeholder="Cari nama atau kode atlet"><span id="athleteCount" class="swim-muted"></span></div>
+      <div id="athleteTable" class="swim-table-wrap"></div>
+    </section>
+
+    <section id="panel-ku" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Pengaturan Kelompok Umur (KU)</h2><p>Rentang usia ditetapkan sesuai peraturan kejuaraan. Sistem tidak mengasumsikan batas usia baku.</p></div></div>
+      <form id="kuForm" class="swim-form swim-grid">
+        <input type="hidden" id="kuId">
+        <label>Nama KU *<input id="kuLabel" required placeholder="KU I"></label>
+        <label>Usia Minimum *<input id="kuMin" type="number" min="0" max="99" required></label>
+        <label>Usia Maksimum *<input id="kuMax" type="number" min="0" max="99" required></label>
+        <label>Jenis Kelamin<select id="kuSex"><option value="">Putra dan putri</option><option value="male">Putra</option><option value="female">Putri</option></select></label>
+        <label>Urutan<input id="kuOrder" type="number" min="0" value="0"></label>
+        <label class="swim-check"><input id="kuActive" type="checkbox" checked> Aktif</label>
+        <div class="span-2 swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Simpan KU</button><button class="swim-btn swim-btn-muted" type="button" id="kuReset">Kosongkan</button><span id="kuMessage" class="swim-message"></span></div>
+      </form>
+      <div id="kuTable" class="swim-table-wrap"></div>
+    </section>
+
+    <section id="panel-events" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Nomor Perlombaan</h2><p>Setiap nomor perlombaan terikat pada KU dan kejuaraan aktif.</p></div></div>
+      <form id="eventForm" class="swim-form swim-grid">
+        <input type="hidden" id="eventId">
+        <label>KU *<select id="eventKu" required></select></label>
+        <label>Kode Nomor<input id="eventCode" placeholder="KU-I-50-FS-P"></label>
+        <label>Gaya Renang<select id="eventStroke"><option value="freestyle">Gaya Bebas</option><option value="breaststroke">Gaya Dada</option><option value="backstroke">Gaya Punggung</option><option value="butterfly">Gaya Kupu-kupu</option><option value="medley">Gaya Ganti</option></select></label>
+        <label>Jarak<select id="eventDistance"><option>25</option><option selected>50</option><option>100</option><option>200</option><option>400</option><option>800</option><option>1500</option></select></label>
+        <label>Peserta<select id="eventSex"><option value="male">Putra</option><option value="female">Putri</option><option value="mixed">Campuran</option></select></label>
+        <label>Format<select id="eventFormat"><option value="timed_final">Final berdasarkan waktu (Timed Final)</option><option value="prelims_finals">Penyisihan dan Final</option></select></label>
+        <label>Jumlah Lolos Final<input id="eventQualifiers" type="number" min="1" placeholder="Misalnya 8"></label>
+        <label class="swim-check"><input id="eventRelay" type="checkbox"> Nomor estafet</label>
+        <label class="swim-check"><input id="eventActive" type="checkbox" checked> Aktif</label>
+        <div class="span-2 swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Simpan Nomor</button><button class="swim-btn swim-btn-muted" type="button" id="eventReset">Kosongkan</button><span id="eventMessage" class="swim-message"></span></div>
+      </form>
+      <div id="eventTable" class="swim-table-wrap"></div>
+    </section>
+
+    <section id="panel-sessions" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Sesi dan Jadwal</h2><p>Nomor lomba dihubungkan ke sesi secara eksplisit agar jadwal tidak tercampur.</p></div></div>
+      <div class="swim-two-col">
+        <form id="sessionForm" class="swim-form swim-card-form"><h3>Tambah Sesi</h3><input type="hidden" id="sessionId">
+          <label>Nama Sesi *<input id="sessionName" required placeholder="Sesi 1 — Pagi"></label>
+          <label>Tanggal *<input id="sessionDate" type="date" required></label>
+          <label>Mulai<input id="sessionStart" type="time"></label><label>Pemanasan<input id="sessionWarmup" type="time"></label>
+          <label>Catatan<textarea id="sessionNotes" rows="2"></textarea></label><button class="swim-btn swim-btn-primary" type="submit">Simpan Sesi</button><p id="sessionMessage" class="swim-message"></p>
+        </form>
+        <form id="sessionEventForm" class="swim-form swim-card-form"><h3>Hubungkan Nomor ke Sesi</h3>
+          <label>Sesi<select id="linkSession" required></select></label><label>Nomor Perlombaan<select id="linkEvent" required></select></label>
+          <button class="swim-btn swim-btn-primary" type="submit">Hubungkan</button><p id="linkMessage" class="swim-message"></p>
+        </form>
+      </div>
+      <div id="sessionTable" class="swim-table-wrap"></div>
+    </section>
+
+    <section id="panel-registration" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Pendaftaran Atlet dan Import Excel</h2><p>Gunakan satu baris untuk satu atlet pada satu nomor lomba. Atlet yang sama dapat memiliki beberapa baris untuk nomor berbeda.</p></div></div>
+      <form id="entryForm" class="swim-form swim-grid">
+        <label>Atlet *<select id="entryAthlete" required></select></label><label>Nomor Perlombaan *<select id="entryEvent" required></select></label>
+        <label>Catatan Waktu Awal (detik)<input id="entrySeed" type="number" min="0" step="0.01" placeholder="Contoh 35.42"></label>
+        <label>Status<select id="entryStatus"><option value="accepted">Diterima</option><option value="pending">Menunggu</option><option value="rejected">Ditolak</option><option value="scratched">Mengundurkan diri</option></select></label>
+        <div class="span-2 swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Tambah Entri</button><span id="entryMessage" class="swim-message"></span></div>
+      </form>
+      <div class="swim-import-card">
+        <div><h3>Import Pendaftaran Excel</h3><p>Unduh template, isi data, unggah kembali, periksa validasi, lalu konfirmasi impor.</p></div>
+        <div class="swim-inline-actions"><button class="swim-btn swim-btn-outline" id="downloadTemplate" type="button">Unduh Template Excel</button><label class="swim-file-btn">Pilih File Excel<input id="excelFile" type="file" accept=".xlsx,.xls" hidden></label></div>
+      </div>
+      <div id="importPreview" class="swim-table-wrap"></div>
+      <div id="importActions" class="swim-form-actions hidden"><button class="swim-btn swim-btn-primary" id="confirmImport" type="button">Konfirmasi Import Baris Valid</button><span id="importMessage" class="swim-message"></span></div>
+      <div class="swim-table-tools"><input id="entrySearch" type="search" placeholder="Cari atlet / nomor lomba"></div>
+      <div id="entryTable" class="swim-table-wrap"></div>
+    </section>
+
+    <section id="panel-committee" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Akun dan Hak Akses Panitia</h2><p>Akun harus dibuat lebih dahulu di Supabase Authentication. Masukkan UUID pengguna untuk menugaskannya ke kejuaraan aktif.</p></div></div>
+      <form id="committeeForm" class="swim-form swim-grid">
+        <label class="span-2">UUID User Supabase *<input id="committeeUser" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+        <label>Nama Petugas<input id="committeeName"></label><label>Jabatan / Peran<input id="committeeRole" placeholder="Petugas pencatat waktu"></label>
+        <label class="swim-check"><input id="permEntries" type="checkbox"> Kelola pendaftaran</label>
+        <label class="swim-check"><input id="permHeats" type="checkbox"> Kelola heat & lintasan</label>
+        <label class="swim-check"><input id="permRecord" type="checkbox"> Catat waktu</label>
+        <label class="swim-check"><input id="permVerify" type="checkbox"> Verifikasi hasil</label>
+        <label class="swim-check"><input id="permApprove" type="checkbox"> Setujui hasil</label>
+        <label class="swim-check"><input id="permPublish" type="checkbox"> Publikasikan hasil</label>
+        <label class="swim-check"><input id="permReports" type="checkbox"> Lihat laporan</label>
+        <div class="span-2 swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Tetapkan Panitia</button><span id="committeeMessage" class="swim-message"></span></div>
+      </form>
+      <div id="committeeTable" class="swim-table-wrap"></div>
+    </section>
+
+    <section id="panel-audit" class="swim-panel hidden">
+      <div class="swim-panel-title"><div><h2>Audit Log</h2><p>Riwayat aktivitas yang tercatat untuk kejuaraan aktif.</p></div></div>
+      <div id="auditTable" class="swim-table-wrap"></div>
+    </section>
+  </section>
+</main>
+<footer class="swim-footer">© <span id="footerYear"></span> Rajawali Event Organizer · Sistem Kejuaraan Renang</footer>
+</body>
+</html>
