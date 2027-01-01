@@ -182,7 +182,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const lanes=state.lanes.filter(x=>x.heat_id===heat.id).sort((a,b)=>a.lane_number-b.lane_number);
     const rows=lanes.map(l=>{
       const entry=state.entries.find(x=>x.id===l.entry_id),athlete=athleteForEntry(entry),result=state.results.find(x=>x.lane_id===l.id);
-      return '<tr><td>'+l.lane_number+'</td><td>'+esc(athlete?.full_name||"Atlet tidak ditemukan")+'</td><td><input aria-label="Waktu dalam detik lintasan '+l.lane_number+'" type="number" min="0" step="0.01" data-time="'+l.id+'" value="'+(result?.time_ms?String(result.time_ms/1000):"")+'" '+(result?.approved_at?'disabled':'')+'></td><td><select aria-label="Status hasil lintasan '+l.lane_number+'" data-status="'+l.id+'" '+(result?.approved_at?'disabled':'')+'>'+["valid","DNS","DNF","DSQ","SCR","EXH"].map(s=>'<option value="'+s+'" '+((result?.result_status||"valid")===s?"selected":"")+'>'+s+'</option>').join("")+'</select></td><td>'+esc(result?.approved_at?"Disetujui":result?.verified_at?"Terverifikasi":"Belum diverifikasi")+'</td></tr>';
+      return '<tr><td>'+l.lane_number+'</td><td>'+esc(athlete?.full_name||"Atlet tidak ditemukan")+'</td><td><input aria-label="Waktu dalam detik lintasan '+l.lane_number+'" type="number" min="0" step="0.01" data-time="'+l.id+'" value="'+(result?.time_ms?String(result.time_ms/1000):"")+'" '+((result?.verified_at||result?.approved_at)?'disabled':'')+'></td><td><select aria-label="Status hasil lintasan '+l.lane_number+'" data-status="'+l.id+'" '+(result?.approved_at?'disabled':'')+'>'+["valid","DNS","DNF","DSQ","SCR","EXH"].map(s=>'<option value="'+s+'" '+((result?.result_status||"valid")===s?"selected":"")+'>'+s+'</option>').join("")+'</select></td><td>'+esc(result?.approved_at?"Disetujui":result?.verified_at?"Terverifikasi":"Belum diverifikasi")+'</td></tr>';
     });
     el.innerHTML=makeTable(["Lintasan","Atlet","Waktu (detik)","Status","Tahap"],rows);
     $("#saveTimesBtn").disabled=lanes.length===0;
@@ -195,7 +195,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const lanes=state.lanes.filter(x=>x.heat_id===heat.id);
       for(const lane of lanes){
         const existing=state.results.find(x=>x.lane_id===lane.id);
-        if(existing?.approved_at)continue;
+        if(existing?.verified_at||existing?.approved_at)continue;
         const timeValue=$('[data-time="'+lane.id+'"]')?.value||"";
         const status=$('[data-status="'+lane.id+'"]')?.value||"valid";
         const timeMs=timeValue?secondsToMs(timeValue):null;
@@ -214,19 +214,26 @@ document.addEventListener("DOMContentLoaded", () => {
       const lane=state.lanes.find(x=>x.id===r.lane_id),entry=state.entries.find(x=>x.id===lane?.entry_id),athlete=athleteForEntry(entry),heat=state.heats.find(x=>x.id===r.heat_id);
       let action="";
       if(allowed("can_verify_results")&&!r.verified_at)action+='<button class="swim-mini-btn" data-verify="'+esc(r.id)+'">Verifikasi</button>';
+      if(allowed("can_verify_results")&&r.verified_at&&!r.approved_at)action+='<button class="swim-mini-btn swim-mini-muted" data-unverify="'+esc(r.id)+'">Batalkan Verifikasi</button>';
       if(allowed("can_approve_results")&&r.verified_at&&!r.approved_at)action+='<button class="swim-mini-btn" data-approve="'+esc(r.id)+'">Setujui</button>';
+      if(allowed("can_approve_results")&&r.approved_at)action+='<button class="swim-mini-btn swim-mini-muted" data-unapprove="'+esc(r.id)+'">Batalkan Persetujuan</button>';
       return '<tr><td>'+esc(athlete?.full_name||"—")+'</td><td>'+esc(heat?heatLabel(heat):"—")+'</td><td>'+(lane?.lane_number||"—")+'</td><td>'+esc(fmtTime(r.time_ms))+'</td><td>'+esc(r.result_status)+'</td><td>'+esc(r.approved_at?"Disetujui":r.verified_at?"Terverifikasi":"Belum diverifikasi")+'</td><td><div class="swim-row-actions">'+action+'</div></td></tr>';
     });
     $("#resultTable").innerHTML=makeTable(["Atlet","Heat","Lintasan","Waktu","Status","Persetujuan","Tindakan"],rows);
   }
-  async function verifyResult(id,approve){
-    const promptText=approve?"Setujui hasil ini?":"Verifikasi hasil ini?";
-    if(!confirm(promptText))return;
-    const reason=prompt(approve?"Catatan persetujuan (boleh kosong):":"Catatan verifikasi (boleh kosong):","");
+  async function updateResultGate(id,action){
+    const labels={verify:"Verifikasi hasil ini?",unverify:"Batalkan verifikasi dan buka hasil untuk koreksi?",approve:"Setujui hasil ini?",unapprove:"Batalkan persetujuan hasil ini?"};
+    if(!confirm(labels[action]))return;
+    const reason=prompt("Catatan tindakan (wajib menjelaskan koreksi bila dibatalkan):","");
     if(reason===null)return;
+    if((action==="unverify"||action==="unapprove")&&!reason.trim()){alert("Alasan pembatalan wajib diisi.");return;}
     try{
-      const fn=approve?"swim_approve_result":"swim_verify_result";
-      const {error}=await db.rpc(fn,{p_result_id:id,p_verified:!approve,p_approved:true,p_reason:reason});
+      const isApproval=action==="approve"||action==="unapprove";
+      const fn=isApproval?"swim_approve_result":"swim_verify_result";
+      const args=isApproval
+        ?{p_result_id:id,p_approved:action==="approve",p_reason:reason}
+        :{p_result_id:id,p_verified:action==="verify",p_reason:reason};
+      const {error}=await db.rpc(fn,args);
       if(error)throw error;
       await loadData();
     }catch(e){alert(fail(e));}
@@ -244,8 +251,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }catch(e){msg("publicationMessage",fail(e),true);}
   }
   document.addEventListener("click",e=>{
-    const v=e.target.closest("[data-verify]");if(v)verifyResult(v.dataset.verify,false);
-    const a=e.target.closest("[data-approve]");if(a)verifyResult(a.dataset.approve,true);
+    const v=e.target.closest("[data-verify]");if(v)updateResultGate(v.dataset.verify,"verify");
+    const uv=e.target.closest("[data-unverify]");if(uv)updateResultGate(uv.dataset.unverify,"unverify");
+    const a=e.target.closest("[data-approve]");if(a)updateResultGate(a.dataset.approve,"approve");
+    const ua=e.target.closest("[data-unapprove]");if(ua)updateResultGate(ua.dataset.unapprove,"unapprove");
     const tab=e.target.closest(".swim-tabs button[data-panel]");
     if(tab){$$(".swim-panel").forEach(x=>x.classList.toggle("hidden",x.id!==tab.dataset.panel));$$(".swim-tabs button").forEach(x=>x.classList.toggle("active",x===tab));}
   });
