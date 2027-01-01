@@ -748,7 +748,7 @@ drop trigger if exists swim_result_stamp on public.swim_results;
 create trigger swim_result_stamp before insert or update on public.swim_results
 for each row execute function public.swim_stamp_result();
 
-revoke insert, update on public.swim_results from anon,authenticated;
+revoke insert, update on public.swim_results from public,anon,authenticated;
 grant insert (meet_id,event_id,heat_id,lane_id,time_ms,result_status,dsq_reason,notes)
   on public.swim_results to authenticated;
 grant update (time_ms,result_status,dsq_reason,notes)
