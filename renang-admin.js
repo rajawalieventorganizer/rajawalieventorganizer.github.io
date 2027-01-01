@@ -485,16 +485,27 @@ document.addEventListener("DOMContentLoaded", () => {
       }).select("id").single(),"Mencatat batch import");
       state.importBatchId=batch.id;
       let imported=0,rejected=0;
+      const athleteCache=new Map();
       for(const item of valid){
         try{
-          let athleteId=item.existing_athlete_id;
+          let athleteId=item.existing_athlete_id || athleteCache.get(item.athlete_code.toLowerCase());
           if(!athleteId){
             const athlete=await run(db.from("swim_athletes").insert({
               athlete_code:item.athlete_code,full_name:item.full_name,sex:item.sex,birth_date:item.birth_date,
               club_id:item.club_id,school_id:item.school_id,is_active:true
             }).select("id").single(),"Menyimpan atlet import");
             athleteId=athlete.id;
+          }else if(item.existing_athlete_id){
+            const existing=state.athletes.find(a=>a.id===athleteId);
+            const fill={};
+            if(existing&&!existing.club_id&&item.club_id)fill.club_id=item.club_id;
+            if(existing&&!existing.school_id&&item.school_id)fill.school_id=item.school_id;
+            if(Object.keys(fill).length){
+              const updated=await db.from("swim_athletes").update(fill).eq("id",athleteId);
+              if(updated.error)throw updated.error;
+            }
           }
+          athleteCache.set(item.athlete_code.toLowerCase(),athleteId);
           const entry=await db.from("swim_entries").insert({
             meet_id:meetId(),event_id:item.event_id,athlete_id:athleteId,
             seed_time_ms:item.seed_time_ms,entry_status:"accepted",registration_batch_id:batch.id
@@ -524,7 +535,8 @@ document.addEventListener("DOMContentLoaded", () => {
       can_record_times:checked("permRecord"),can_verify_results:checked("permVerify"),
       can_approve_results:checked("permApprove"),can_publish_results:checked("permPublish"),
       can_view_reports:checked("permReports"),is_active:true};
-    if(!Object.values(payload).some((v,i)=>typeof v==="boolean"&&v)) {
+    if(!payload.can_manage_entries&&!payload.can_manage_heats&&!payload.can_record_times&&
+       !payload.can_verify_results&&!payload.can_approve_results&&!payload.can_publish_results&&!payload.can_view_reports) {
       message("committeeMessage","Aktifkan minimal satu hak akses.",true);return;
     }
     try{
