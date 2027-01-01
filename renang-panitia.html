@@ -15,8 +15,19 @@
 <div class="swim-page-heading"><div><span class="swim-kicker">OPERASIONAL PERTANDINGAN</span><h1>Panel Panitia Renang</h1><p id="userLabel">Petugas kejuaraan</p></div><span class="swim-chip">AKSES BERDASARKAN PENUGASAN</span></div>
 <div class="swim-toolbar"><label class="swim-meet-picker">Kejuaraan<select id="meetPicker"></select></label><a class="swim-btn swim-btn-outline" href="renang-publik.html">Lihat Publik</a></div>
 <div class="swim-stats"><article><small>Nomor Lomba</small><b id="statEvents">0</b></article><article><small>Entri Diterima</small><b id="statEntries">0</b></article><article><small>Heat</small><b id="statHeats">0</b></article><article><small>Hasil Menunggu</small><b id="statPending">0</b></article></div>
-<nav class="swim-tabs"><button class="active" data-panel="p-dashboard">Ringkasan</button><button data-panel="p-heats" id="tabHeats">Heat & Lintasan</button><button data-panel="p-times" id="tabTimes">Pencatatan Waktu</button><button data-panel="p-verify" id="tabVerify">Verifikasi Hasil</button><button data-panel="p-publication" id="tabPublication">Publikasi</button></nav>
+<nav class="swim-tabs"><button class="active" data-panel="p-dashboard">Ringkasan</button><button data-panel="p-registration" id="tabRegistration">Pendaftaran</button><button data-panel="p-heats" id="tabHeats">Heat & Lintasan</button><button data-panel="p-times" id="tabTimes">Pencatatan Waktu</button><button data-panel="p-verify" id="tabVerify">Verifikasi Hasil</button><button data-panel="p-publication" id="tabPublication">Publikasi</button></nav>
 <section id="p-dashboard" class="swim-panel"><div class="swim-panel-title"><div><h2>Kejuaraan yang Ditugaskan</h2><p>Menu dan tindakan mengikuti izin yang diberikan Master Admin.</p></div></div><div id="assignmentInfo" class="swim-overview-grid"></div><div class="swim-note">Panitia hanya dapat melihat data kejuaraan yang ditugaskan. Data pribadi atlet tidak tersedia untuk halaman publik.</div></section>
+<section id="p-registration" class="swim-panel hidden">
+<div class="swim-panel-title"><div><h2>Pendaftaran Nomor Perlombaan</h2><p>Petugas yang diberi izin dapat memasukkan atlet yang sudah terdaftar dalam master data ke nomor lomba.</p></div></div>
+<form id="committeeEntryForm" class="swim-form swim-grid">
+<label>Atlet *<select id="committeeEntryAthlete" required></select></label>
+<label>Nomor Perlombaan *<select id="committeeEntryEvent" required></select></label>
+<label>Catatan Waktu Awal (detik)<input id="committeeEntrySeed" type="number" min="0" step="0.01" placeholder="Contoh 35.42"></label>
+<label>Status<select id="committeeEntryStatus"><option value="accepted">Diterima</option><option value="pending">Menunggu</option></select></label>
+<div class="swim-form-actions"><button class="swim-btn swim-btn-primary" type="submit">Daftarkan Atlet</button><span id="committeeEntryMessage" class="swim-message"></span></div>
+</form>
+<div id="committeeEntryTable" class="swim-table-wrap"></div>
+</section>
 <section id="p-heats" class="swim-panel hidden">
 <div class="swim-panel-title"><div><h2>Pengaturan Heat dan Lintasan</h2><p>Susun otomatis berdasarkan catatan waktu awal atau buat heat manual.</p></div></div>
 <div class="swim-two-col">
