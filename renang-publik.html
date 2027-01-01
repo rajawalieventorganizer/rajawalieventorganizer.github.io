@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10294b">
+<meta name="description" content="Informasi resmi kejuaraan renang Rajawali Event Organizer.">
+<title>Kejuaraan Renang | Rajawali Event Organizer</title>
+<link rel="stylesheet" href="renang.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script defer src="supabase-config.js"></script><script defer src="renang-publik.js"></script>
+</head>
+<body class="swim-page">
+<header class="swim-header"><a class="swim-brand" href="index.html"><img src="logo-rajawali.jpg" alt="Logo Rajawali"><span><b>RAJAWALI</b><small>SWIMMING CHAMPIONSHIP</small></span></a><div class="swim-header-actions"><a class="swim-link-light" href="index.html">Beranda REO</a><a class="swim-link-light" href="renang-admin.html">Master Admin</a></div></header>
+<main class="swim-shell">
+<section class="swim-public-hero"><div><span class="swim-kicker">RAJAWALI EVENT ORGANIZER</span><h1>Kejuaraan Renang</h1><p>Informasi kejuaraan, jadwal perlombaan, hasil resmi, dan perolehan medali.</p></div><div class="swim-public-icon">🏊‍♀️</div></section>
+<section class="swim-panel">
+<div class="swim-toolbar"><label class="swim-meet-picker">Pilih Kejuaraan<select id="publicMeet"></select></label><span id="publicMeetStatus" class="swim-status">Memuat...</span></div>
+<div id="meetInfo" class="swim-public-info"><div class="swim-empty">Memuat informasi kejuaraan...</div></div>
+<nav class="swim-tabs" aria-label="Informasi kejuaraan"><button class="active" data-public-panel="public-schedule">Jadwal</button><button data-public-panel="public-participants">Peserta</button><button data-public-panel="public-results">Hasil Resmi</button><button data-public-panel="public-medals">Medali</button></nav>
+<section id="public-schedule" class="swim-public-panel"><div class="swim-panel-title"><div><h2>Jadwal Perlombaan</h2><p>Nomor lomba sesuai sesi yang ditetapkan penyelenggara.</p></div></div><div id="scheduleTable" class="swim-table-wrap"></div></section>
+<section id="public-participants" class="swim-public-panel hidden"><div class="swim-panel-title"><div><h2>Daftar Peserta</h2><p>Hanya informasi peserta yang diizinkan untuk ditampilkan.</p></div></div><div class="swim-table-tools"><input id="participantSearch" type="search" placeholder="Cari nama, klub, atau nomor lomba"></div><div id="participantTable" class="swim-table-wrap"></div></section>
+<section id="public-results" class="swim-public-panel hidden"><div class="swim-panel-title"><div><h2>Hasil Pertandingan Resmi</h2><p>Hanya hasil valid yang sudah disetujui dan dipublikasikan.</p></div></div><div id="resultTable" class="swim-table-wrap"></div></section>
+<section id="public-medals" class="swim-public-panel hidden"><div class="swim-panel-title"><div><h2>Perolehan Medali</h2><p>Medali ditampilkan setelah hasil terkait disetujui dan dipublikasikan.</p></div></div><div id="medalTable" class="swim-table-wrap"></div></section>
+</section>
+</main>
+<footer class="swim-footer">© <span id="footerYear"></span> Rajawali Event Organizer · Informasi Publik Kejuaraan Renang</footer>
+</body></html>
