@@ -585,7 +585,7 @@ from public.swim_meets where is_public and status <> 'draft';
 
 create or replace view public.swim_public_schedule as
 select s.id,s.meet_id,s.session_name,s.session_date,s.start_time,s.warmup_start,s.sort_order,
-       e.id as event_id,e.event_code,e.stroke,e.distance_m,e.sex,e.is_relay,e.race_format,
+       se.sort_order as event_sort_order,e.id as event_id,e.event_code,e.stroke,e.distance_m,e.sex,e.is_relay,e.race_format,
        ag.label as ku
 from public.swim_sessions s
 join public.swim_session_events se on se.session_id=s.id and se.meet_id=s.meet_id
@@ -608,7 +608,7 @@ where m.is_public and m.public_participant_list and m.status <> 'draft'
   and en.entry_status='accepted' and a.is_active;
 
 create or replace view public.swim_public_results as
-select r.id,r.meet_id,r.event_id,r.heat_id,l.lane_number,a.full_name,a.sex,
+select r.id,r.meet_id,r.event_id,r.heat_id,h.round_type,h.heat_number,l.lane_number,a.full_name,a.sex,
        c.name as club_name,sc.name as school_name,e.event_code,ag.label as ku,
        e.stroke,e.distance_m,e.sex as event_sex,r.time_ms,r.result_status,r.approved_at,r.published_at
 from public.swim_results r
