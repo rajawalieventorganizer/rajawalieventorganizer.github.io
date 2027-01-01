@@ -426,6 +426,16 @@ begin
   end loop;
 end $$;
 
+-- Hak SQL dasar. RLS di bawah tetap menjadi pembatas utama setiap baris.
+grant usage on schema public to anon,authenticated;
+grant select,insert,update,delete on public.swim_meets,public.swim_clubs,public.swim_schools,
+  public.swim_athletes,public.swim_age_groups,public.swim_events,public.swim_sessions,
+  public.swim_session_events,public.swim_entries,public.swim_heats,public.swim_lanes,
+  public.swim_committee_members,public.swim_import_batches
+to authenticated;
+grant select on public.swim_results,public.swim_medals,public.swim_audit_logs,public.swim_publication_logs to authenticated;
+grant insert on public.swim_audit_logs to authenticated;
+
 -- Kejuaraan: publik hanya dapat melihat yang dibuka untuk publik dan bukan draft.
 drop policy if exists swim_meets_read on public.swim_meets;
 create policy swim_meets_read on public.swim_meets for select
@@ -481,6 +491,9 @@ create policy swim_session_events_read on public.swim_session_events for select 
 );
 drop policy if exists swim_session_events_admin on public.swim_session_events;
 create policy swim_session_events_admin on public.swim_session_events for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
+drop policy if exists swim_session_events_heat_insert on public.swim_session_events;
+create policy swim_session_events_heat_insert on public.swim_session_events for insert to authenticated
+with check(public.swim_has_permission(meet_id,'manage_heats'));
 
 drop policy if exists swim_entries_read on public.swim_entries;
 create policy swim_entries_read on public.swim_entries for select to authenticated using(public.swim_can_access_meet(meet_id));
