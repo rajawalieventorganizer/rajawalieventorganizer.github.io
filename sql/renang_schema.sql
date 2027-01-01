@@ -437,19 +437,19 @@ using (public.swim_is_admin()) with check (public.swim_is_admin());
 -- Data master global hanya terbaca bagi admin atau panitia yang memiliki entry terkait.
 drop policy if exists swim_clubs_read on public.swim_clubs;
 create policy swim_clubs_read on public.swim_clubs for select to authenticated
-using (public.swim_is_admin() or exists(select 1 from public.swim_entries e where e.athlete_id in (select a.id from public.swim_athletes a where a.club_id=swim_clubs.id) and public.swim_can_access_meet(e.meet_id)));
+using (public.swim_is_admin() or exists(select 1 from public.swim_committee_members cm where cm.user_id=auth.uid() and cm.is_active and cm.can_manage_entries) or exists(select 1 from public.swim_entries e where e.athlete_id in (select a.id from public.swim_athletes a where a.club_id=swim_clubs.id) and public.swim_can_access_meet(e.meet_id)));
 drop policy if exists swim_clubs_admin on public.swim_clubs;
 create policy swim_clubs_admin on public.swim_clubs for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
 drop policy if exists swim_schools_read on public.swim_schools;
 create policy swim_schools_read on public.swim_schools for select to authenticated
-using (public.swim_is_admin() or exists(select 1 from public.swim_athletes a join public.swim_entries e on e.athlete_id=a.id where a.school_id=swim_schools.id and public.swim_can_access_meet(e.meet_id)));
+using (public.swim_is_admin() or exists(select 1 from public.swim_committee_members cm where cm.user_id=auth.uid() and cm.is_active and cm.can_manage_entries) or exists(select 1 from public.swim_athletes a join public.swim_entries e on e.athlete_id=a.id where a.school_id=swim_schools.id and public.swim_can_access_meet(e.meet_id)));
 drop policy if exists swim_schools_admin on public.swim_schools;
 create policy swim_schools_admin on public.swim_schools for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
 drop policy if exists swim_athletes_read on public.swim_athletes;
 create policy swim_athletes_read on public.swim_athletes for select to authenticated
-using (public.swim_is_admin() or exists(select 1 from public.swim_entries e where e.athlete_id=swim_athletes.id and public.swim_can_access_meet(e.meet_id)));
+using (public.swim_is_admin() or exists(select 1 from public.swim_committee_members cm where cm.user_id=auth.uid() and cm.is_active and cm.can_manage_entries) or exists(select 1 from public.swim_entries e where e.athlete_id=swim_athletes.id and public.swim_can_access_meet(e.meet_id)));
 drop policy if exists swim_athletes_admin on public.swim_athletes;
 create policy swim_athletes_admin on public.swim_athletes for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
