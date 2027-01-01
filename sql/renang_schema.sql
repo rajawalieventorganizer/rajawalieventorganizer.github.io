@@ -561,7 +561,7 @@ create policy swim_publication_admin on public.swim_publication_logs for all to 
 create or replace function public.swim_recalculate_medals(p_meet_id uuid)
 returns integer language plpgsql security definer
 set search_path = public, auth, pg_temp
-as $
+as $$
 declare v_count integer;
 begin
   if not public.swim_has_permission(p_meet_id,'publish_results') then
@@ -586,8 +586,7 @@ begin
   from ranked where position between 1 and 3;
   get diagnostics v_count = row_count;
   return v_count;
-end;
-$;
+end;\n$$;
 revoke all on function public.swim_recalculate_medals(uuid) from public;
 grant execute on function public.swim_recalculate_medals(uuid) to authenticated;
 
@@ -656,7 +655,7 @@ to anon,authenticated;
 
 -- Menjamin jadwal sesi dan nomor perlombaan berasal dari kejuaraan yang sama.
 create or replace function public.swim_validate_session_event()
-returns trigger language plpgsql set search_path=public,pg_temp as $
+returns trigger language plpgsql set search_path=public,pg_temp as $$
 declare v_session_meet uuid; v_event_meet uuid;
 begin
   select meet_id into v_session_meet from public.swim_sessions where id=new.session_id;
@@ -665,7 +664,7 @@ begin
     raise exception 'Sesi dan nomor perlombaan harus berasal dari kejuaraan yang sama';
   end if;
   return new;
-end $;
+end $$;
 drop trigger if exists swim_session_event_guard on public.swim_session_events;
 create trigger swim_session_event_guard before insert or update on public.swim_session_events
 for each row execute function public.swim_validate_session_event();
@@ -684,7 +683,7 @@ create trigger swim_event_age_group_guard before insert or update on public.swim
 for each row execute function public.swim_validate_event_age_group();
 
 create or replace function public.swim_validate_entry_event()
-returns trigger language plpgsql set search_path=public,pg_temp as $
+returns trigger language plpgsql set search_path=public,pg_temp as $$
 declare
   v_min smallint; v_max smallint; v_group_sex text; v_event_sex text;
   v_reference date; v_birth date; v_athlete_sex text; v_age integer;
@@ -713,7 +712,7 @@ begin
     raise exception 'Jenis kelamin atlet tidak sesuai dengan nomor perlombaan';
   end if;
   return new;
-end $;
+end $$;
 drop trigger if exists swim_entry_event_guard on public.swim_entries;
 create trigger swim_entry_event_guard before insert or update on public.swim_entries
 for each row execute function public.swim_validate_entry_event();
@@ -741,7 +740,7 @@ for each row execute function public.swim_validate_lane_entry();
 -- Batasi kolom hasil yang boleh ditulis langsung oleh petugas pencatat waktu.
 -- Kolom verifikasi, persetujuan, dan publikasi hanya diubah oleh RPC di atas.
 create or replace function public.swim_stamp_result()
-returns trigger language plpgsql set search_path=public,auth,pg_temp as $
+returns trigger language plpgsql set search_path=public,auth,pg_temp as $$
 begin
   if tg_op='INSERT' then
     new.recorded_by := auth.uid();
@@ -756,7 +755,7 @@ begin
     new.updated_at := now();
   end if;
   return new;
-end $;
+end $$;
 drop trigger if exists swim_result_stamp on public.swim_results;
 create trigger swim_result_stamp before insert or update on public.swim_results
 for each row execute function public.swim_stamp_result();
