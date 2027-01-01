@@ -1,0 +1,270 @@
+document.addEventListener("DOMContentLoaded", () => {
+  "use strict";
+  const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
+  const db=window.db;
+  const state={user:null,assignments:[],meets:[],meetId:null,assignment:null,meet:null,events:[],entries:[],athletes:[],sessions:[],heats:[],lanes:[],results:[]};
+  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const msg=(id,value,error=false)=>{const el=$("#"+id);if(el){el.textContent=value||"";el.className="swim-message"+(error?" is-error":" is-success");}};
+  const fail=(e)=>e?.message||"Operasi gagal. Periksa koneksi atau izin akun.";
+  const run=async p=>{const r=await p;if(r.error)throw r.error;return r.data;};
+  const dateLabel=v=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"}):"—";
+  const secondsToMs=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?Math.round(n*1000):null;};
+  const fmtTime=ms=>{if(ms===null||ms===undefined)return"—";const n=Number(ms),s=Math.floor(n/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+"."+String(Math.round((n%1000)/10)).padStart(2,"0");};
+  const eventLabel=e=>{if(!e)return"Nomor lomba";const ku=state.events.find(x=>x.id===e.id);return [e.event_code||"Nomor",e.distance_m+" m",({freestyle:"Bebas",breaststroke:"Dada",backstroke:"Punggung",butterfly:"Kupu-kupu",medley:"Ganti"}[e.stroke]||e.stroke),e.sex==="male"?"Putra":e.sex==="female"?"Putri":"Campuran"].join(" · ");};
+  const athleteForEntry=entry=>state.athletes.find(a=>a.id===entry?.athlete_id);
+  const eventForHeat=heat=>state.events.find(e=>e.id===heat?.event_id);
+  const heatLabel=h=>{const e=eventForHeat(h);return (e?.event_code||"Nomor")+" · "+({prelim:"Penyisihan",final:"Final",timed_final:"Timed Final",swim_off:"Swim-off"}[h.round_type]||h.round_type)+" · Heat "+h.heat_number;};
+  const permissions=()=>state.assignment||{};
+  const allowed=key=>Boolean(permissions()[key]);
+  const setOptions=(el,items,label,empty)=>{if(!el)return;const before=el.value;el.innerHTML='<option value="">'+esc(empty||"Pilih")+'</option>'+items.map(x=>'<option value="'+esc(x.id)+'">'+esc(label(x))+'</option>').join("");if(items.some(x=>x.id===before))el.value=before;};
+  const makeTable=(headers,rows)=>rows.length?'<table class="swim-table"><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.join("")+'</tbody></table>':'<div class="swim-empty">Belum ada data.</div>';
+
+  async function authenticate(){
+    if(!db){$("#loginMessage").textContent="Konfigurasi Supabase belum siap.";return;}
+    const {data,error}=await db.auth.getUser();if(error)throw error;
+    if(!data.user){$("#loginCard").classList.remove("hidden");return;}
+    state.user=data.user;
+    state.assignments=await run(db.from("swim_committee_members").select("*").eq("user_id",state.user.id).eq("is_active",true),"Memeriksa penugasan");
+    if(!state.assignments.length){
+      $("#loginMessage").textContent="Akun ini belum mendapatkan penugasan panitia. Hubungi Master Admin.";
+      await db.auth.signOut();$("#loginCard").classList.remove("hidden");return;
+    }
+    const ids=state.assignments.map(x=>x.meet_id);
+    state.meets=await run(db.from("swim_meets").select("*").in("id",ids).order("start_date"),"Memuat kejuaraan");
+    state.assignments=state.assignments.filter(a=>state.meets.some(m=>m.id===a.meet_id));
+    if(!state.assignments.length)throw new Error("Kejuaraan untuk akun ini tidak tersedia.");
+    $("#loginCard").classList.add("hidden");$("#committeeApp").classList.remove("hidden");$("#logoutBtn").classList.remove("hidden");
+    $("#userLabel").textContent=state.user.email||"Petugas kejuaraan";
+    $("#meetPicker").innerHTML=state.meets.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join("");
+    state.meetId=state.meets[0].id;$("#meetPicker").value=state.meetId;
+    await selectMeet();
+  }
+  async function selectMeet(){
+    state.meet=state.meets.find(x=>x.id===state.meetId);
+    state.assignment=state.assignments.find(x=>x.meet_id===state.meetId)||{};
+    const showTab=(id,yes)=>{const el=$(id);if(el)el.classList.toggle("hidden",!yes);};
+    showTab("#tabHeats",allowed("can_manage_heats"));
+    showTab("#tabTimes",allowed("can_record_times"));
+    showTab("#tabVerify",allowed("can_verify_results")||allowed("can_approve_results"));
+    showTab("#tabPublication",allowed("can_publish_results"));
+    if(!allowed("can_manage_heats"))$("#p-heats").classList.add("hidden");
+    if(!allowed("can_record_times"))$("#p-times").classList.add("hidden");
+    if(!allowed("can_verify_results")&&!allowed("can_approve_results"))$("#p-verify").classList.add("hidden");
+    if(!allowed("can_publish_results"))$("#p-publication").classList.add("hidden");
+    try{await loadData();renderAssignment();}catch(e){alert(fail(e));}
+  }
+  async function loadData(){
+    const mid=state.meetId;
+    const qs=await Promise.all([
+      db.from("swim_events").select("*").eq("meet_id",mid).order("sort_order"),
+      db.from("swim_entries").select("*").eq("meet_id",mid).order("created_at"),
+      db.from("swim_athletes").select("*").order("full_name"),
+      db.from("swim_sessions").select("*").eq("meet_id",mid).order("session_date"),
+      db.from("swim_heats").select("*").eq("meet_id",mid).order("event_id").order("heat_number"),
+      db.from("swim_lanes").select("*"),
+      db.from("swim_results").select("*").eq("meet_id",mid).order("updated_at",{ascending:false})
+    ]);
+    const labels=["nomor lomba","pendaftaran","atlet","sesi","heat","lintasan","hasil"];
+    qs.forEach((r,i)=>{if(r.error)throw new Error("Gagal memuat "+labels[i]+": "+r.error.message);});
+    [state.events,state.entries,state.athletes,state.sessions,state.heats,state.lanes,state.results]=qs.map(r=>r.data||[]);
+    renderAll();
+  }
+  function renderAll(){
+    $("#statEvents").textContent=state.events.length;
+    $("#statEntries").textContent=state.entries.filter(x=>x.entry_status==="accepted").length;
+    $("#statHeats").textContent=state.heats.length;
+    $("#statPending").textContent=state.results.filter(x=>!x.verified_at||!x.approved_at).length;
+    const activeEvents=state.events.filter(x=>x.is_active);
+    setOptions($("#autoEvent"),activeEvents,x=>eventLabel(x),"Pilih nomor lomba");
+    setOptions($("#manualEvent"),activeEvents,x=>eventLabel(x),"Pilih nomor lomba");
+    setOptions($("#autoSession"),state.sessions,x=>x.session_name+" · "+dateLabel(x.session_date),"Tidak ditentukan");
+    setOptions($("#manualSession"),state.sessions,x=>x.session_name+" · "+dateLabel(x.session_date),"Tidak ditentukan");
+    setOptions($("#manualLaneHeat"),state.heats,x=>heatLabel(x),"Pilih heat");
+    setOptions($("#timeHeat"),state.heats,x=>heatLabel(x),"Pilih heat");
+    renderHeats();renderResults();renderTimeEntry();
+  }
+  function renderAssignment(){
+    const m=state.meet,a=state.assignment;
+    const roles=[];
+    if(a.can_manage_entries)roles.push("Pendaftaran");
+    if(a.can_manage_heats)roles.push("Heat & lintasan");
+    if(a.can_record_times)roles.push("Pencatatan waktu");
+    if(a.can_verify_results)roles.push("Verifikasi");
+    if(a.can_approve_results)roles.push("Persetujuan");
+    if(a.can_publish_results)roles.push("Publikasi");
+    if(a.can_view_reports)roles.push("Laporan");
+    $("#assignmentInfo").innerHTML=[
+      ["Kejuaraan",m?.name],["Lokasi",m?.venue||"Belum diatur"],["Tanggal",dateLabel(m?.start_date)],
+      ["Kolam",m?.pool_length_m+" meter"],["Lintasan",m?.lane_count],["Hak akses",roles.join(", ")||"Tidak ada"]
+    ].map(x=>'<article class="swim-overview-card"><small>'+esc(x[0])+'</small><b>'+esc(x[1])+'</b></article>').join("");
+  }
+  function renderHeats(){
+    const rows=state.heats.map(h=>{
+      const lanes=state.lanes.filter(l=>l.heat_id===h.id).sort((a,b)=>a.lane_number-b.lane_number);
+      const details=lanes.map(l=>{const a=athleteForEntry(state.entries.find(e=>e.id===l.entry_id));return "L"+l.lane_number+": "+(a?.full_name||"—");}).join("<br>")||"Belum ada atlet";
+      return '<tr><td>'+esc(heatLabel(h))+'</td><td>'+esc(h.status)+'</td><td>'+lanes.length+'</td><td><small>'+esc(details).replace(/&lt;br&gt;/g,"<br>")+'</small></td></tr>';
+    });
+    $("#heatTable").innerHTML=makeTable(["Nomor / Babak","Status","Lintasan Terisi","Penempatan"],rows);
+    const available=state.entries.filter(e=>e.entry_status==="accepted");
+    setOptions($("#manualLaneEntry"),available,e=>(athleteForEntry(e)?.full_name||"Atlet")+" · "+eventLabel(state.events.find(x=>x.id===e.event_id)),"Pilih entri");
+  }
+  function laneOrder(count){
+    const out=[];
+    if(count%2===0){let left=count/2,right=left+1;out.push(left,right);for(let d=1;out.length<count;d++){if(left-d>=1)out.push(left-d);if(right+d<=count)out.push(right+d);}}
+    else{const center=Math.ceil(count/2);out.push(center);for(let d=1;out.length<count;d++){if(center-d>=1)out.push(center-d);if(center+d<=count)out.push(center+d);}}
+    return out;
+  }
+  async function makeAutoHeats(event){
+    event.preventDefault();msg("autoHeatMessage","");
+    if(!allowed("can_manage_heats"))return;
+    const eid=$("#autoEvent").value;if(!eid){msg("autoHeatMessage","Pilih nomor lomba.",true);return;}
+    const race=state.events.find(x=>x.id===eid);if(!race)return;
+    if(state.heats.some(h=>h.event_id===eid)){msg("autoHeatMessage","Nomor ini sudah memiliki heat. Hapus atau koreksi susunan secara manual melalui pengelolaan data sebelum membuat ulang.",true);return;}
+    const entries=state.entries.filter(x=>x.event_id===eid&&x.entry_status==="accepted");
+    if(!entries.length){msg("autoHeatMessage","Belum ada peserta dengan status diterima.",true);return;}
+    const lanes=Number(state.meet.lane_count);
+    const sorted=[...entries].sort((a,b)=>{
+      const av=a.seed_time_ms??Number.MAX_SAFE_INTEGER,bv=b.seed_time_ms??Number.MAX_SAFE_INTEGER;
+      return bv-av;
+    });
+    const groups=[];for(let i=0;i<sorted.length;i+=lanes)groups.push(sorted.slice(i,i+lanes));
+    const created=[];
+    try{
+      const sessionId=$("#autoSession").value||null;
+      const round=race.race_format==="prelims_finals"?"prelim":"timed_final";
+      for(let i=0;i<groups.length;i++){
+        const h=await run(db.from("swim_heats").insert({meet_id:state.meetId,event_id:eid,session_id:sessionId,round_type:round,heat_number:i+1,status:"scheduled"}).select("id").single(),"Membuat heat");
+        created.push(h.id);
+        const fastestFirst=[...groups[i]].sort((a,b)=>(a.seed_time_ms??Number.MAX_SAFE_INTEGER)-(b.seed_time_ms??Number.MAX_SAFE_INTEGER));
+        const order=laneOrder(lanes);
+        const laneRows=fastestFirst.map((entry,index)=>({heat_id:h.id,lane_number:order[index],entry_id:entry.id}));
+        const inserted=await db.from("swim_lanes").insert(laneRows);
+        if(inserted.error)throw inserted.error;
+      }
+      msg("autoHeatMessage","Berhasil membuat "+created.length+" heat untuk "+entries.length+" peserta. Heat tercepat berada pada nomor terakhir.");
+      await loadData();
+    }catch(e){
+      if(created.length)await db.from("swim_heats").delete().in("id",created);
+      msg("autoHeatMessage",fail(e),true);
+    }
+  }
+  async function makeManualHeat(event){
+    event.preventDefault();
+    if(!allowed("can_manage_heats"))return;
+    const eid=$("#manualEvent").value,num=Number($("#manualHeatNo").value),round=$("#manualRound").value;
+    if(!eid||!Number.isInteger(num)||num<1){msg("manualHeatMessage","Nomor lomba dan nomor heat wajib valid.",true);return;}
+    try{
+      const h=await run(db.from("swim_heats").insert({meet_id:state.meetId,event_id:eid,session_id:$("#manualSession").value||null,
+        round_type:round,heat_number:num,status:"scheduled"}).select("id").single(),"Membuat heat manual");
+      msg("manualHeatMessage","Heat manual berhasil dibuat. Silakan tempatkan atlet pada lintasan.");
+      $("#manualHeatNo").value=String(num+1);await loadData();$("#manualLaneHeat").value=h.id;
+    }catch(e){msg("manualHeatMessage",fail(e),true);}
+  }
+  async function assignManualLane(event){
+    event.preventDefault();
+    if(!allowed("can_manage_heats"))return;
+    const heat=state.heats.find(x=>x.id===$("#manualLaneHeat").value);
+    const entry=state.entries.find(x=>x.id===$("#manualLaneEntry").value);
+    const lane=Number($("#manualLaneNo").value);
+    if(!heat||!entry||!Number.isInteger(lane)||lane<1){msg("manualLaneMessage","Pilih heat, entri atlet, dan lintasan yang valid.",true);return;}
+    if(entry.event_id!==heat.event_id){msg("manualLaneMessage","Atlet terdaftar pada nomor lomba yang berbeda.",true);return;}
+    if(lane>state.meet.lane_count){msg("manualLaneMessage","Lintasan melebihi jumlah lintasan kolam.",true);return;}
+    try{
+      const r=await db.from("swim_lanes").insert({heat_id:heat.id,entry_id:entry.id,lane_number:lane});
+      if(r.error)throw r.error;
+      msg("manualLaneMessage","Atlet berhasil ditempatkan.");await loadData();
+    }catch(e){msg("manualLaneMessage",fail(e),true);}
+  }
+  function renderTimeEntry(){
+    const heat=state.heats.find(x=>x.id===$("#timeHeat").value);
+    const el=$("#timeEntryArea");
+    if(!heat){el.innerHTML='<div class="swim-empty">Pilih heat untuk menampilkan atlet dan lintasan.</div>';$("#saveTimesBtn").disabled=true;return;}
+    const lanes=state.lanes.filter(x=>x.heat_id===heat.id).sort((a,b)=>a.lane_number-b.lane_number);
+    const rows=lanes.map(l=>{
+      const entry=state.entries.find(x=>x.id===l.entry_id),athlete=athleteForEntry(entry),result=state.results.find(x=>x.lane_id===l.id);
+      return '<tr><td>'+l.lane_number+'</td><td>'+esc(athlete?.full_name||"Atlet tidak ditemukan")+'</td><td><input aria-label="Waktu dalam detik lintasan '+l.lane_number+'" type="number" min="0" step="0.01" data-time="'+l.id+'" value="'+(result?.time_ms?String(result.time_ms/1000):"")+'" '+(result?.approved_at?'disabled':'')+'></td><td><select aria-label="Status hasil lintasan '+l.lane_number+'" data-status="'+l.id+'" '+(result?.approved_at?'disabled':'')+'>'+["valid","DNS","DNF","DSQ","SCR","EXH"].map(s=>'<option value="'+s+'" '+((result?.result_status||"valid")===s?"selected":"")+'>'+s+'</option>').join("")+'</select></td><td>'+esc(result?.approved_at?"Disetujui":result?.verified_at?"Terverifikasi":"Belum diverifikasi")+'</td></tr>';
+    });
+    el.innerHTML=makeTable(["Lintasan","Atlet","Waktu (detik)","Status","Tahap"],rows);
+    $("#saveTimesBtn").disabled=lanes.length===0;
+  }
+  async function saveTimes(){
+    if(!allowed("can_record_times"))return;
+    const heat=state.heats.find(x=>x.id===$("#timeHeat").value);if(!heat)return;
+    $("#saveTimesBtn").disabled=true;msg("timeMessage","Menyimpan waktu...");
+    try{
+      const lanes=state.lanes.filter(x=>x.heat_id===heat.id);
+      for(const lane of lanes){
+        const existing=state.results.find(x=>x.lane_id===lane.id);
+        if(existing?.approved_at)continue;
+        const timeValue=$('[data-time="'+lane.id+'"]')?.value||"";
+        const status=$('[data-status="'+lane.id+'"]')?.value||"valid";
+        const timeMs=timeValue?secondsToMs(timeValue):null;
+        if(status==="valid"&&!timeMs)throw new Error("Waktu wajib diisi dan harus lebih dari nol untuk hasil valid pada lintasan "+lane.lane_number+".");
+        const payload={meet_id:state.meetId,event_id:heat.event_id,heat_id:heat.id,lane_id:lane.id,time_ms:status==="valid"?timeMs:null,result_status:status,dsq_reason:null,notes:null};
+        const r=existing?await db.from("swim_results").update({time_ms:payload.time_ms,result_status:status}).eq("id",existing.id):await db.from("swim_results").insert(payload);
+        if(r.error)throw r.error;
+      }
+      msg("timeMessage","Hasil waktu tersimpan. Lanjutkan ke verifikasi sesuai kewenangan.");
+      await loadData();$("#timeHeat").value=heat.id;renderTimeEntry();
+    }catch(e){msg("timeMessage",fail(e),true);}
+    finally{$("#saveTimesBtn").disabled=false;}
+  }
+  function renderResults(){
+    const rows=state.results.map(r=>{
+      const lane=state.lanes.find(x=>x.id===r.lane_id),entry=state.entries.find(x=>x.id===lane?.entry_id),athlete=athleteForEntry(entry),heat=state.heats.find(x=>x.id===r.heat_id);
+      let action="";
+      if(allowed("can_verify_results")&&!r.verified_at)action+='<button class="swim-mini-btn" data-verify="'+esc(r.id)+'">Verifikasi</button>';
+      if(allowed("can_approve_results")&&r.verified_at&&!r.approved_at)action+='<button class="swim-mini-btn" data-approve="'+esc(r.id)+'">Setujui</button>';
+      return '<tr><td>'+esc(athlete?.full_name||"—")+'</td><td>'+esc(heat?heatLabel(heat):"—")+'</td><td>'+(lane?.lane_number||"—")+'</td><td>'+esc(fmtTime(r.time_ms))+'</td><td>'+esc(r.result_status)+'</td><td>'+esc(r.approved_at?"Disetujui":r.verified_at?"Terverifikasi":"Belum diverifikasi")+'</td><td><div class="swim-row-actions">'+action+'</div></td></tr>';
+    });
+    $("#resultTable").innerHTML=makeTable(["Atlet","Heat","Lintasan","Waktu","Status","Persetujuan","Tindakan"],rows);
+  }
+  async function verifyResult(id,approve){
+    const promptText=approve?"Setujui hasil ini?":"Verifikasi hasil ini?";
+    if(!confirm(promptText))return;
+    const reason=prompt(approve?"Catatan persetujuan (boleh kosong):":"Catatan verifikasi (boleh kosong):","");
+    if(reason===null)return;
+    try{
+      const fn=approve?"swim_approve_result":"swim_verify_result";
+      const {error}=await db.rpc(fn,{p_result_id:id,p_verified:!approve,p_approved:true,p_reason:reason});
+      if(error)throw error;
+      await loadData();
+    }catch(e){alert(fail(e));}
+  }
+  async function publication(publish){
+    if(!allowed("can_publish_results"))return;
+    const reason=$("#publicationReason").value.trim();
+    if(!reason&&!confirm("Melanjutkan tanpa alasan?"))return;
+    if(!confirm(publish?"Publikasikan semua hasil valid yang sudah disetujui?":"Tarik semua hasil yang sedang dipublikasikan?"))return;
+    try{
+      const {data,error}=await db.rpc("swim_publish_meet_results",{p_meet_id:state.meetId,p_publish:publish,p_reason:reason||null});
+      if(error)throw error;
+      msg("publicationMessage",(publish?"Berhasil mempublikasikan ":"Berhasil menarik publikasi ")+Number(data||0)+" hasil.");
+      await loadData();
+    }catch(e){msg("publicationMessage",fail(e),true);}
+  }
+  document.addEventListener("click",e=>{
+    const v=e.target.closest("[data-verify]");if(v)verifyResult(v.dataset.verify,false);
+    const a=e.target.closest("[data-approve]");if(a)verifyResult(a.dataset.approve,true);
+    const tab=e.target.closest(".swim-tabs button[data-panel]");
+    if(tab){$$(".swim-panel").forEach(x=>x.classList.toggle("hidden",x.id!==tab.dataset.panel));$$(".swim-tabs button").forEach(x=>x.classList.toggle("active",x===tab));}
+  });
+  $("#loginForm").addEventListener("submit",async e=>{
+    e.preventDefault();if(!db)return;
+    $("#loginMessage").textContent="Memeriksa akun...";
+    const {error}=await db.auth.signInWithPassword({email:$("#loginEmail").value.trim(),password:$("#loginPassword").value});
+    if(error){$("#loginMessage").textContent=error.message;return;}
+    try{await authenticate();}catch(err){$("#loginMessage").textContent=fail(err);}
+  });
+  $("#logoutBtn").addEventListener("click",async()=>{await db.auth.signOut();location.reload();});
+  $("#meetPicker").addEventListener("change",async e=>{state.meetId=e.target.value;await selectMeet();});
+  $("#autoHeatForm").addEventListener("submit",makeAutoHeats);
+  $("#manualHeatForm").addEventListener("submit",makeManualHeat);
+  $("#manualLaneForm").addEventListener("submit",assignManualLane);
+  $("#timeHeat").addEventListener("change",renderTimeEntry);
+  $("#saveTimesBtn").addEventListener("click",saveTimes);
+  $("#publishBtn").addEventListener("click",()=>publication(true));
+  $("#withdrawBtn").addEventListener("click",()=>publication(false));
+  $("#footerYear").textContent=new Date().getFullYear();
+  authenticate().catch(e=>{$("#loginMessage").textContent=fail(e);});
+});
