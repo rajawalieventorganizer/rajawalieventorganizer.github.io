@@ -219,8 +219,8 @@ document.addEventListener("DOMContentLoaded", () => {
         else field+=ch;
       }else if(ch==='"')quoted=true;
       else if(ch===","){row.push(field);field="";}
-      else if(ch==="\\n"){row.push(field);rows.push(row);row=[];field="";}
-      else if(ch!=="\\r")field+=ch;
+      else if(ch==="\n"){row.push(field);rows.push(row);row=[];field="";}
+      else if(ch!=="\r")field+=ch;
     }
     if(quoted)throw new Error("CSV memiliki tanda kutip yang tidak berpasangan.");
     if(field.length||row.length){row.push(field);rows.push(row);}
@@ -229,7 +229,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function parseTimingSeconds(value){
     const v=String(value??"").trim();
     if(!v)return null;
-    if(/^\\d{1,2}:\\d{1,2}(?:\\.\\d+)?$/.test(v)){
+    if(/^\d{1,2}:\d{1,2}(?:\.\d+)?$/.test(v)){
       const p=v.split(":");return Number(p[0])*60+Number(p[1]);
     }
     const n=Number(v);return Number.isFinite(n)&&n>0?n:null;
@@ -243,7 +243,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return null;
   }
   async function readTimingCsv(file){
-    const raw=parseCsv((await file.text()).replace(/^\\uFEFF/,""));
+    const raw=parseCsv((await file.text()).replace(/^\uFEFF/,""));
     if(raw.length<2)throw new Error("File CSV belum memiliki baris data.");
     const headers=raw[0].map(x=>String(x).trim().toLowerCase());
     const required=["event_code","round_type","heat_number","lane_number","time_seconds","status"];
