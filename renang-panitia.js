@@ -2,7 +2,7 @@ document.addEventListener("DOMContentLoaded", () => {
   "use strict";
   const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
   const db=window.db;
-  const state={user:null,assignments:[],meets:[],meetId:null,assignment:null,meet:null,events:[],entries:[],athletes:[],sessions:[],heats:[],lanes:[],results:[]};
+  const state={user:null,assignments:[],meets:[],meetId:null,assignment:null,meet:null,events:[],entries:[],athletes:[],sessions:[],heats:[],lanes:[],results:[],timingRows:[]};
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const msg=(id,value,error=false)=>{const el=$("#"+id);if(el){el.textContent=value||"";el.className="swim-message"+(error?" is-error":" is-success");}};
   const fail=(e)=>e?.message||"Operasi gagal. Periksa koneksi atau izin akun.";
@@ -209,6 +209,109 @@ document.addEventListener("DOMContentLoaded", () => {
       msg("manualLaneMessage","Atlet berhasil ditempatkan.");await loadData();
     }catch(e){msg("manualLaneMessage",fail(e),true);}
   }
+  function parseCsv(text){
+    const rows=[];let row=[],field="",quoted=false;
+    for(let i=0;i<text.length;i++){
+      const ch=text[i];
+      if(quoted){
+        if(ch==='"'&&text[i+1]==='"'){field+='"';i++;}
+        else if(ch==='"')quoted=false;
+        else field+=ch;
+      }else if(ch==='"')quoted=true;
+      else if(ch===","){row.push(field);field="";}
+      else if(ch==="\\n"){row.push(field);rows.push(row);row=[];field="";}
+      else if(ch!=="\\r")field+=ch;
+    }
+    if(quoted)throw new Error("CSV memiliki tanda kutip yang tidak berpasangan.");
+    if(field.length||row.length){row.push(field);rows.push(row);}
+    return rows;
+  }
+  function parseTimingSeconds(value){
+    const v=String(value??"").trim();
+    if(!v)return null;
+    if(/^\\d{1,2}:\\d{1,2}(?:\\.\\d+)?$/.test(v)){
+      const p=v.split(":");return Number(p[0])*60+Number(p[1]);
+    }
+    const n=Number(v);return Number.isFinite(n)&&n>0?n:null;
+  }
+  function normalizeRound(value){
+    const v=String(value||"").trim().toLowerCase().replace(/[ -]+/g,"_");
+    if(["prelim","penyisihan"].includes(v))return "prelim";
+    if(["final","timed_final","swim_off"].includes(v))return v;
+    if(v==="timedfinal")return "timed_final";
+    if(v==="swimoff")return "swim_off";
+    return null;
+  }
+  async function readTimingCsv(file){
+    const raw=parseCsv((await file.text()).replace(/^\\uFEFF/,""));
+    if(raw.length<2)throw new Error("File CSV belum memiliki baris data.");
+    const headers=raw[0].map(x=>String(x).trim().toLowerCase());
+    const required=["event_code","round_type","heat_number","lane_number","time_seconds","status"];
+    const missing=required.filter(x=>!headers.includes(x));
+    if(missing.length)throw new Error("Kolom wajib belum lengkap: "+missing.join(", "));
+    const seen=new Set(),parsed=[];
+    raw.slice(1).forEach((cells,index)=>{
+      if(cells.every(x=>!String(x??"").trim()))return;
+      const record={};headers.forEach((h,i)=>record[h]=cells[i]??"");
+      const code=String(record.event_code).trim();
+      const round=normalizeRound(record.round_type);
+      const heatNo=Number(record.heat_number),laneNo=Number(record.lane_number);
+      const status=String(record.status||"valid").trim().toUpperCase();
+      const seconds=parseTimingSeconds(record.time_seconds);
+      const reasons=[];
+      if(!code)reasons.push("Kode nomor lomba kosong");
+      if(!round)reasons.push("Babak tidak dikenal");
+      if(!Number.isInteger(heatNo)||heatNo<1)reasons.push("Nomor heat tidak valid");
+      if(!Number.isInteger(laneNo)||laneNo<1)reasons.push("Nomor lintasan tidak valid");
+      if(!["VALID","DNS","DNF","DSQ","SCR","EXH"].includes(status))reasons.push("Status hasil tidak dikenal");
+      if(status==="VALID"&&!seconds)reasons.push("Waktu valid wajib diisi dalam detik atau MM:SS.CC");
+      const race=state.events.find(x=>String(x.event_code||"").toLowerCase()===code.toLowerCase());
+      if(!race)reasons.push("Nomor lomba tidak ditemukan");
+      const heat=state.heats.find(x=>race&&x.event_id===race.id&&x.round_type===round&&x.heat_number===heatNo);
+      if(!heat)reasons.push("Heat tidak ditemukan");
+      const lane=state.lanes.find(x=>heat&&x.heat_id===heat.id&&x.lane_number===laneNo);
+      if(!lane)reasons.push("Atlet belum ditempatkan pada lintasan ini");
+      const existing=state.results.find(x=>lane&&x.lane_id===lane.id);
+      if(existing&&(existing.verified_at||existing.approved_at))reasons.push("Hasil sudah diverifikasi/disetujui; batalkan tahap tersebut sebelum koreksi");
+      const key=heat&&lane?heat.id+"|"+lane.id:"";
+      if(key&&seen.has(key))reasons.push("Baris duplikat untuk heat dan lintasan yang sama");
+      if(key)seen.add(key);
+      parsed.push({rowNo:index+2,heat_id:heat?.id||null,lane_id:lane?.id||null,event_id:race?.id||null,
+        time_ms:status==="VALID"&&seconds?Math.round(seconds*1000):null,result_status:status,
+        valid:reasons.length===0,reasons,existing_id:existing?.id||null,
+        event_code:code,round_type:round,heat_number:heatNo,lane_number:laneNo});
+    });
+    state.timingRows=parsed;
+    renderTimingPreview();
+    $("#timingImportActions").classList.remove("hidden");
+  }
+  function renderTimingPreview(){
+    const valid=state.timingRows.filter(x=>x.valid).length;
+    const rows=state.timingRows.map(x=>'<tr><td>'+x.rowNo+'</td><td>'+esc(x.event_code)+'</td><td>'+esc(x.round_type)+'</td><td>'+x.heat_number+'</td><td>'+x.lane_number+'</td><td>'+esc(x.time_ms===null?"—":fmtTime(x.time_ms))+'</td><td><span class="'+(x.valid?"swim-valid":"swim-invalid")+'">'+(x.valid?"Valid":"Bermasalah")+'</span></td><td>'+esc(x.reasons.join("; ")||"Siap disimpan")+'</td></tr>');
+    $("#timingImportPreview").innerHTML='<div class="swim-import-summary">Valid: <b>'+valid+'</b> · Bermasalah: <b>'+(state.timingRows.length-valid)+'</b> · Total: <b>'+state.timingRows.length+'</b></div>'+makeTable(["Baris","Nomor","Babak","Heat","Lintasan","Waktu","Validasi","Keterangan"],rows);
+    $("#confirmTimingImport").disabled=valid===0;
+  }
+  async function confirmTimingImport(){
+    if(!allowed("can_record_times"))return;
+    const valid=state.timingRows.filter(x=>x.valid);
+    if(!valid.length)return;
+    if(!confirm("Simpan "+valid.length+" hasil valid dari CSV ke database?"))return;
+    $("#confirmTimingImport").disabled=true;msg("timingImportMessage","Menyimpan data timing...");
+    let saved=0,failed=0;
+    for(const item of valid){
+      const payload={meet_id:state.meetId,event_id:item.event_id,heat_id:item.heat_id,lane_id:item.lane_id,
+        time_ms:item.time_ms,result_status:item.result_status,dsq_reason:null,notes:"Import timing CSV"};
+      const result=item.existing_id
+        ?await db.from("swim_results").update({time_ms:item.time_ms,result_status:item.result_status,notes:"Import timing CSV"}).eq("id",item.existing_id)
+        :await db.from("swim_results").insert(payload);
+      if(result.error){failed++;console.error("Import timing gagal baris",item.rowNo,result.error.message);}
+      else saved++;
+    }
+    msg("timingImportMessage","Import selesai. Berhasil: "+saved+"; gagal: "+failed+". Periksa baris gagal sebelum mencoba ulang.",failed>0);
+    state.timingRows=[];$("#timingCsvFile").value="";$("#timingImportActions").classList.add("hidden");$("#timingImportPreview").innerHTML="";
+    await loadData();
+  }
+
   function renderTimeEntry(){
     const heat=state.heats.find(x=>x.id===$("#timeHeat").value);
     const el=$("#timeEntryArea");
@@ -307,6 +410,11 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#manualLaneForm").addEventListener("submit",assignManualLane);
   $("#timeHeat").addEventListener("change",renderTimeEntry);
   $("#saveTimesBtn").addEventListener("click",saveTimes);
+  $("#timingCsvFile").addEventListener("change",async e=>{
+    const file=e.target.files?.[0];if(!file)return;
+    try{await readTimingCsv(file);}catch(err){$("#timingImportPreview").innerHTML='<div class="swim-empty swim-error">'+esc(fail(err))+'</div>';$("#timingImportActions").classList.add("hidden");}
+  });
+  $("#confirmTimingImport").addEventListener("click",confirmTimingImport);
   $("#publishBtn").addEventListener("click",()=>publication(true));
   $("#withdrawBtn").addEventListener("click",()=>publication(false));
   $("#footerYear").textContent=new Date().getFullYear();
