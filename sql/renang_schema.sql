@@ -612,6 +612,7 @@ select r.id,r.meet_id,r.event_id,r.heat_id,h.round_type,h.heat_number,l.lane_num
        c.name as club_name,sc.name as school_name,e.event_code,ag.label as ku,
        e.stroke,e.distance_m,e.sex as event_sex,r.time_ms,r.result_status,r.approved_at,r.published_at
 from public.swim_results r
+join public.swim_heats h on h.id=r.heat_id
 join public.swim_lanes l on l.id=r.lane_id
 join public.swim_entries en on en.id=l.entry_id
 join public.swim_athletes a on a.id=en.athlete_id
