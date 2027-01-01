@@ -41,6 +41,9 @@
 <div class="swim-panel-title"><div><h2>Pencatatan Waktu</h2><p>Masukkan waktu dalam detik, misalnya 34.56. Status DNS, DNF, DSQ dan SCR dapat dicatat tanpa waktu.</p></div></div>
 <label class="swim-meet-picker">Pilih Heat<select id="timeHeat"></select></label>
 <div id="timeEntryArea" class="swim-table-wrap"><div class="swim-empty">Pilih heat untuk menampilkan atlet dan lintasan.</div></div>
+<div class="swim-import-card"><div><h3>Import Timing Elektronik (CSV)</h3><p>Format umum: event_code, round_type, heat_number, lane_number, time_seconds, status. Ikuti contoh kolom pada petunjuk sistem.</p></div><label class="swim-file-btn">Pilih File CSV<input id="timingCsvFile" type="file" accept=".csv,text/csv" hidden></label></div>
+<div id="timingImportPreview" class="swim-table-wrap"></div>
+<div id="timingImportActions" class="swim-form-actions hidden"><button id="confirmTimingImport" class="swim-btn swim-btn-primary" type="button">Simpan Baris CSV Valid</button><span id="timingImportMessage" class="swim-message"></span></div>
 <button id="saveTimesBtn" class="swim-btn swim-btn-primary" type="button" disabled>Simpan Pencatatan Waktu</button><p id="timeMessage" class="swim-message"></p>
 </section>
 <section id="p-verify" class="swim-panel hidden">
