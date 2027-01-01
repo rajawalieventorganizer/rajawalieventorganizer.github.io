@@ -43,10 +43,12 @@ document.addEventListener("DOMContentLoaded", () => {
     state.meet=state.meets.find(x=>x.id===state.meetId);
     state.assignment=state.assignments.find(x=>x.meet_id===state.meetId)||{};
     const showTab=(id,yes)=>{const el=$(id);if(el)el.classList.toggle("hidden",!yes);};
+    showTab("#tabRegistration",allowed("can_manage_entries"));
     showTab("#tabHeats",allowed("can_manage_heats"));
     showTab("#tabTimes",allowed("can_record_times"));
     showTab("#tabVerify",allowed("can_verify_results")||allowed("can_approve_results"));
     showTab("#tabPublication",allowed("can_publish_results"));
+    if(!allowed("can_manage_entries"))$("#p-registration").classList.add("hidden");
     if(!allowed("can_manage_heats"))$("#p-heats").classList.add("hidden");
     if(!allowed("can_record_times"))$("#p-times").classList.add("hidden");
     if(!allowed("can_verify_results")&&!allowed("can_approve_results"))$("#p-verify").classList.add("hidden");
@@ -76,12 +78,14 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#statPending").textContent=state.results.filter(x=>!x.verified_at||!x.approved_at).length;
     const activeEvents=state.events.filter(x=>x.is_active);
     setOptions($("#autoEvent"),activeEvents,x=>eventLabel(x),"Pilih nomor lomba");
+    setOptions($("#committeeEntryAthlete"),state.athletes,x=>x.full_name+" · "+(x.athlete_code||"tanpa kode"),"Pilih atlet");
+    setOptions($("#committeeEntryEvent"),activeEvents,x=>eventLabel(x),"Pilih nomor lomba");
     setOptions($("#manualEvent"),activeEvents,x=>eventLabel(x),"Pilih nomor lomba");
     setOptions($("#autoSession"),state.sessions,x=>x.session_name+" · "+dateLabel(x.session_date),"Tidak ditentukan");
     setOptions($("#manualSession"),state.sessions,x=>x.session_name+" · "+dateLabel(x.session_date),"Tidak ditentukan");
     setOptions($("#manualLaneHeat"),state.heats,x=>heatLabel(x),"Pilih heat");
     setOptions($("#timeHeat"),state.heats,x=>heatLabel(x),"Pilih heat");
-    renderHeats();renderResults();renderTimeEntry();
+    renderCommitteeEntries();renderHeats();renderResults();renderTimeEntry();
   }
   function renderAssignment(){
     const m=state.meet,a=state.assignment;
@@ -98,6 +102,36 @@ document.addEventListener("DOMContentLoaded", () => {
       ["Kolam",m?.pool_length_m+" meter"],["Lintasan",m?.lane_count],["Hak akses",roles.join(", ")||"Tidak ada"]
     ].map(x=>'<article class="swim-overview-card"><small>'+esc(x[0])+'</small><b>'+esc(x[1])+'</b></article>').join("");
   }
+  function renderCommitteeEntries(){
+    const rows=state.entries.map(entry=>{
+      const athlete=athleteForEntry(entry),race=state.events.find(x=>x.id===entry.event_id);
+      return '<tr><td>'+esc(athlete?.full_name||"—")+'</td><td>'+esc(race?eventLabel(race):"—")+'</td><td>'+esc(fmtTime(entry.seed_time_ms))+'</td><td>'+esc(entry.entry_status)+'</td></tr>';
+    });
+    $("#committeeEntryTable").innerHTML=makeTable(["Atlet","Nomor Lomba","Waktu Awal","Status"],rows);
+  }
+  async function addCommitteeEntry(event){
+    event.preventDefault();
+    if(!allowed("can_manage_entries"))return;
+    const athleteId=$("#committeeEntryAthlete").value,eventId=$("#committeeEntryEvent").value;
+    const athlete=state.athletes.find(x=>x.id===athleteId),race=state.events.find(x=>x.id===eventId);
+    if(!athlete||!race){msg("committeeEntryMessage","Pilih atlet dan nomor lomba.",true);return;}
+    if(state.entries.some(x=>x.athlete_id===athleteId&&x.event_id===eventId)){
+      msg("committeeEntryMessage","Atlet sudah terdaftar pada nomor ini.",true);return;
+    }
+    const seconds=$("#committeeEntrySeed").value;
+    const seedTime=seconds?secondsToMs(seconds):null;
+    if(seconds&&!seedTime){msg("committeeEntryMessage","Waktu awal harus lebih besar dari nol.",true);return;}
+    try{
+      const {error}=await db.from("swim_entries").insert({
+        meet_id:state.meetId,event_id:eventId,athlete_id:athleteId,
+        seed_time_ms:seedTime,entry_status:$("#committeeEntryStatus").value
+      });
+      if(error)throw error;
+      msg("committeeEntryMessage","Atlet berhasil didaftarkan. Validasi KU dan jenis kelamin dilakukan oleh database.");
+      $("#committeeEntryForm").reset();await loadData();
+    }catch(e){msg("committeeEntryMessage",fail(e),true);}
+  }
+
   function renderHeats(){
     const rows=state.heats.map(h=>{
       const lanes=state.lanes.filter(l=>l.heat_id===h.id).sort((a,b)=>a.lane_number-b.lane_number);
@@ -267,6 +301,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("#logoutBtn").addEventListener("click",async()=>{await db.auth.signOut();location.reload();});
   $("#meetPicker").addEventListener("change",async e=>{state.meetId=e.target.value;await selectMeet();});
+  $("#committeeEntryForm").addEventListener("submit",addCommitteeEntry);
   $("#autoHeatForm").addEventListener("submit",makeAutoHeats);
   $("#manualHeatForm").addEventListener("submit",makeManualHeat);
   $("#manualLaneForm").addEventListener("submit",assignManualLane);
