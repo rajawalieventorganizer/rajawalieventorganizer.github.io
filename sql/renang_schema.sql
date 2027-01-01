@@ -117,6 +117,15 @@ create table if not exists public.swim_sessions (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.swim_session_events (
+  id uuid primary key default gen_random_uuid(),
+  meet_id uuid not null references public.swim_meets(id) on delete cascade,
+  session_id uuid not null references public.swim_sessions(id) on delete cascade,
+  event_id uuid not null references public.swim_events(id) on delete cascade,
+  sort_order integer not null default 0,
+  unique(session_id,event_id)
+);
+
 -- 3. Pendaftaran dan susunan pertandingan.
 create table if not exists public.swim_entries (
   id uuid primary key default gen_random_uuid(),
@@ -253,6 +262,7 @@ create index if not exists swim_age_groups_meet_idx on public.swim_age_groups(me
 create index if not exists swim_events_meet_idx on public.swim_events(meet_id,sort_order);
 create index if not exists swim_entries_meet_event_idx on public.swim_entries(meet_id,event_id,entry_status);
 create index if not exists swim_entries_athlete_idx on public.swim_entries(athlete_id);
+create index if not exists swim_session_events_idx on public.swim_session_events(meet_id,session_id,sort_order);
 create index if not exists swim_heats_event_idx on public.swim_heats(event_id,round_type,heat_number);
 create index if not exists swim_lanes_heat_idx on public.swim_lanes(heat_id,lane_number);
 create index if not exists swim_results_meet_idx on public.swim_results(meet_id,event_id,publication_status);
@@ -407,7 +417,7 @@ declare t text;
 begin
   foreach t in array array[
     'swim_meets','swim_clubs','swim_schools','swim_athletes','swim_age_groups',
-    'swim_events','swim_sessions','swim_entries','swim_heats','swim_lanes',
+    'swim_events','swim_sessions','swim_session_events','swim_entries','swim_heats','swim_lanes',
     'swim_results','swim_committee_members','swim_import_batches','swim_medals',
     'swim_audit_logs','swim_publication_logs'
   ] loop
@@ -464,6 +474,13 @@ create policy swim_sessions_read on public.swim_sessions for select using (
 drop policy if exists swim_sessions_admin on public.swim_sessions;
 create policy swim_sessions_admin on public.swim_sessions for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
+drop policy if exists swim_session_events_read on public.swim_session_events;
+create policy swim_session_events_read on public.swim_session_events for select using (
+  public.swim_can_access_meet(meet_id) or exists(select 1 from public.swim_meets m where m.id=meet_id and m.is_public and m.status<>'draft')
+);
+drop policy if exists swim_session_events_admin on public.swim_session_events;
+create policy swim_session_events_admin on public.swim_session_events for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
+
 drop policy if exists swim_entries_read on public.swim_entries;
 create policy swim_entries_read on public.swim_entries for select to authenticated using(public.swim_can_access_meet(meet_id));
 drop policy if exists swim_entries_manage on public.swim_entries;
@@ -494,17 +511,11 @@ drop policy if exists swim_results_record on public.swim_results;
 create policy swim_results_record on public.swim_results for insert to authenticated
 with check(public.swim_has_permission(meet_id,'record_times'));
 drop policy if exists swim_results_update on public.swim_results;
+-- Petugas pencatat hanya dapat memperbarui input waktu. Verifikasi/persetujuan
+-- dilakukan melalui RPC SECURITY DEFINER sehingga tidak dapat dipalsukan lewat browser.
 create policy swim_results_update on public.swim_results for update to authenticated
-using (
-  public.swim_has_permission(meet_id,'record_times') or
-  public.swim_has_permission(meet_id,'verify_results') or
-  public.swim_has_permission(meet_id,'approve_results')
-)
-with check (
-  public.swim_has_permission(meet_id,'record_times') or
-  public.swim_has_permission(meet_id,'verify_results') or
-  public.swim_has_permission(meet_id,'approve_results')
-);
+using(public.swim_has_permission(meet_id,'record_times'))
+with check(public.swim_has_permission(meet_id,'record_times'));
 
 drop policy if exists swim_committee_read on public.swim_committee_members;
 create policy swim_committee_read on public.swim_committee_members for select to authenticated
@@ -543,7 +554,8 @@ select s.id,s.meet_id,s.session_name,s.session_date,s.start_time,s.warmup_start,
        e.id as event_id,e.event_code,e.stroke,e.distance_m,e.sex,e.is_relay,e.race_format,
        ag.label as ku
 from public.swim_sessions s
-join public.swim_events e on e.meet_id=s.meet_id
+join public.swim_session_events se on se.session_id=s.id and se.meet_id=s.meet_id
+join public.swim_events e on e.id=se.event_id and e.meet_id=s.meet_id
 left join public.swim_age_groups ag on ag.id=e.age_group_id
 join public.swim_meets m on m.id=s.meet_id
 where m.is_public and m.status <> 'draft' and e.is_active;
@@ -593,6 +605,22 @@ where m.is_public and m.status <> 'draft'
 grant select on public.swim_public_meets,public.swim_public_schedule,
   public.swim_public_participants,public.swim_public_results,public.swim_public_medals
 to anon,authenticated;
+
+-- Menjamin jadwal sesi dan nomor perlombaan berasal dari kejuaraan yang sama.
+create or replace function public.swim_validate_session_event()
+returns trigger language plpgsql set search_path=public,pg_temp as $
+declare v_session_meet uuid; v_event_meet uuid;
+begin
+  select meet_id into v_session_meet from public.swim_sessions where id=new.session_id;
+  select meet_id into v_event_meet from public.swim_events where id=new.event_id;
+  if v_session_meet is null or v_session_meet<>new.meet_id or v_event_meet<>new.meet_id then
+    raise exception 'Sesi dan nomor perlombaan harus berasal dari kejuaraan yang sama';
+  end if;
+  return new;
+end $;
+drop trigger if exists swim_session_event_guard on public.swim_session_events;
+create trigger swim_session_event_guard before insert or update on public.swim_session_events
+for each row execute function public.swim_validate_session_event();
 
 -- Relasi silang meet/event/age group dan lane/entry dijaga trigger agar tidak ada data lintas kejuaraan.
 create or replace function public.swim_validate_event_age_group()
