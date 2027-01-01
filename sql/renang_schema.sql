@@ -391,6 +391,7 @@ begin
     insert into public.swim_publication_logs(meet_id,actor_id,action,reason)
       values(p_meet_id,auth.uid(),'withdraw',p_reason);
   end if;
+  perform public.swim_recalculate_medals(p_meet_id);
   perform public.swim_log(p_meet_id,case when p_publish then 'publish_results' else 'withdraw_results' end,'swim_meet',p_meet_id::text,jsonb_build_object('rows',v_count,'reason',p_reason));
   return v_count;
 end;
@@ -544,6 +545,39 @@ create policy swim_publication_read on public.swim_publication_logs for select t
 drop policy if exists swim_publication_admin on public.swim_publication_logs;
 create policy swim_publication_admin on public.swim_publication_logs for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
+create or replace function public.swim_recalculate_medals(p_meet_id uuid)
+returns integer language plpgsql security definer
+set search_path = public, auth, pg_temp
+as $
+declare v_count integer;
+begin
+  if not public.swim_has_permission(p_meet_id,'publish_results') then
+    raise exception 'Tidak memiliki hak publikasi untuk menghitung medali';
+  end if;
+  delete from public.swim_medals where meet_id=p_meet_id;
+  with ranked as (
+    select r.meet_id,r.event_id,en.athlete_id,r.id as result_id,r.time_ms,
+      rank() over(partition by r.event_id order by r.time_ms asc) as position
+    from public.swim_results r
+    join public.swim_heats h on h.id=r.heat_id
+    join public.swim_lanes l on l.id=r.lane_id
+    join public.swim_entries en on en.id=l.entry_id
+    where r.meet_id=p_meet_id and r.publication_status='published'
+      and r.approved_at is not null and r.result_status='valid' and r.time_ms is not null
+      and h.round_type in ('final','timed_final')
+  )
+  insert into public.swim_medals(meet_id,event_id,athlete_id,medal_type,rank,result_id)
+  select meet_id,event_id,athlete_id,
+    case position when 1 then 'gold' when 2 then 'silver' when 3 then 'bronze' end,
+    position,result_id
+  from ranked where position between 1 and 3;
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$;
+revoke all on function public.swim_recalculate_medals(uuid) from public;
+grant execute on function public.swim_recalculate_medals(uuid) to authenticated;
+
 -- 8. Public views hanya menampilkan informasi yang memang aman untuk publik.
 create or replace view public.swim_public_meets as
 select id,name,slug,organizer,venue,address,city,province,start_date,end_date,pool_length_m,lane_count,status
@@ -636,13 +670,36 @@ create trigger swim_event_age_group_guard before insert or update on public.swim
 for each row execute function public.swim_validate_event_age_group();
 
 create or replace function public.swim_validate_entry_event()
-returns trigger language plpgsql set search_path=public,pg_temp as $$
+returns trigger language plpgsql set search_path=public,pg_temp as $
+declare
+  v_min smallint; v_max smallint; v_group_sex text; v_event_sex text;
+  v_reference date; v_birth date; v_athlete_sex text; v_age integer;
 begin
-  if not exists(select 1 from public.swim_events e where e.id=new.event_id and e.meet_id=new.meet_id) then
-    raise exception 'Nomor perlombaan tidak sesuai kejuaraan';
+  select ag.min_age,ag.max_age,ag.sex,e.sex,m.age_reference_date
+    into v_min,v_max,v_group_sex,v_event_sex,v_reference
+  from public.swim_events e
+  join public.swim_age_groups ag on ag.id=e.age_group_id
+  join public.swim_meets m on m.id=e.meet_id
+  where e.id=new.event_id and e.meet_id=new.meet_id;
+  if v_min is null then
+    raise exception 'Nomor perlombaan tidak sesuai kejuaraan atau KU';
+  end if;
+  select birth_date,sex into v_birth,v_athlete_sex
+    from public.swim_athletes where id=new.athlete_id and is_active;
+  if v_birth is null then raise exception 'Atlet tidak ditemukan atau tidak aktif'; end if;
+  if v_reference is null then raise exception 'Tanggal acuan usia KU belum ditetapkan pada kejuaraan'; end if;
+  v_age := extract(year from age(v_reference,v_birth))::integer;
+  if v_age < v_min or v_age > v_max then
+    raise exception 'Usia atlet tidak memenuhi rentang KU (%–% tahun)',v_min,v_max;
+  end if;
+  if v_group_sex is not null and v_group_sex <> v_athlete_sex then
+    raise exception 'Jenis kelamin atlet tidak sesuai dengan KU';
+  end if;
+  if v_event_sex <> 'mixed' and v_event_sex <> v_athlete_sex then
+    raise exception 'Jenis kelamin atlet tidak sesuai dengan nomor perlombaan';
   end if;
   return new;
-end $$;
+end $;
 drop trigger if exists swim_entry_event_guard on public.swim_entries;
 create trigger swim_entry_event_guard before insert or update on public.swim_entries
 for each row execute function public.swim_validate_entry_event();
