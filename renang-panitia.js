@@ -81,6 +81,8 @@ document.addEventListener("DOMContentLoaded", () => {
     setOptions($("#committeeEntryAthlete"),state.athletes,x=>x.full_name+" · "+(x.athlete_code||"tanpa kode"),"Pilih atlet");
     setOptions($("#committeeEntryEvent"),activeEvents,x=>eventLabel(x),"Pilih nomor lomba");
     setOptions($("#manualEvent"),activeEvents,x=>eventLabel(x),"Pilih nomor lomba");
+    setOptions($("#finalEvent"),activeEvents.filter(x=>x.race_format==="prelims_finals"),x=>eventLabel(x),"Pilih nomor untuk final");
+    setOptions($("#finalSession"),state.sessions,x=>x.session_name+" · "+dateLabel(x.session_date),"Tidak ditentukan");
     setOptions($("#autoSession"),state.sessions,x=>x.session_name+" · "+dateLabel(x.session_date),"Tidak ditentukan");
     setOptions($("#manualSession"),state.sessions,x=>x.session_name+" · "+dateLabel(x.session_date),"Tidak ditentukan");
     setOptions($("#manualLaneHeat"),state.heats,x=>heatLabel(x),"Pilih heat");
@@ -182,6 +184,54 @@ document.addEventListener("DOMContentLoaded", () => {
       msg("autoHeatMessage",fail(e),true);
     }
   }
+  async function createFinalHeat(event){
+    event.preventDefault();msg("finalHeatMessage","");
+    if(!allowed("can_manage_heats"))return;
+    const race=state.events.find(x=>x.id===$("#finalEvent").value);
+    if(!race){msg("finalHeatMessage","Pilih nomor perlombaan.",true);return;}
+    if(race.race_format!=="prelims_finals"||!race.qualifier_count){msg("finalHeatMessage","Nomor ini tidak menggunakan format penyisihan dan final.",true);return;}
+    if(race.qualifier_count>state.meet.lane_count){msg("finalHeatMessage","Jumlah peserta final melebihi jumlah lintasan. Atur peraturan final secara manual.",true);return;}
+    if(state.heats.some(h=>h.event_id===race.id&&h.round_type==="final")){msg("finalHeatMessage","Heat final sudah tersedia untuk nomor ini.",true);return;}
+    const prelimHeats=state.heats.filter(h=>h.event_id===race.id&&h.round_type==="prelim");
+    if(!prelimHeats.length){msg("finalHeatMessage","Heat penyisihan belum tersedia.",true);return;}
+    const prelimLanes=state.lanes.filter(l=>prelimHeats.some(h=>h.id===l.heat_id));
+    const prelimResults=state.results.filter(r=>prelimHeats.some(h=>h.id===r.heat_id));
+    if(!prelimLanes.length||prelimResults.length!==prelimLanes.length){
+      msg("finalHeatMessage","Seluruh lintasan penyisihan harus memiliki catatan hasil sebelum final dibuat.",true);return;
+    }
+    if(prelimResults.some(r=>!r.verified_at||!r.approved_at)){
+      msg("finalHeatMessage","Semua hasil penyisihan harus diverifikasi dan disetujui terlebih dahulu.",true);return;
+    }
+    const candidates=prelimResults.filter(r=>r.result_status==="valid"&&r.time_ms!==null)
+      .map(r=>({result:r,lane:state.lanes.find(l=>l.id===r.lane_id)}))
+      .filter(x=>x.lane)
+      .sort((a,b)=>a.result.time_ms-b.result.time_ms);
+    const q=Number(race.qualifier_count);
+    if(candidates.length<q){msg("finalHeatMessage","Jumlah peserta dengan hasil valid kurang dari jumlah kuota final.",true);return;}
+    if(candidates[q-1].result.time_ms===candidates[q].result.time_ms){
+      msg("finalHeatMessage","Terjadi seri pada batas kelolosan final. Tentukan hasil melalui aturan tie-break atau swim-off sebelum membuat final.",true);return;
+    }
+    if(!confirm("Buat satu heat final berisi "+q+" atlet terbaik berdasarkan hasil penyisihan yang telah disetujui?"))return;
+    let createdId=null;
+    try{
+      const h=await run(db.from("swim_heats").insert({
+        meet_id:state.meetId,event_id:race.id,session_id:$("#finalSession").value||null,
+        round_type:"final",heat_number:1,status:"scheduled"
+      }).select("id").single(),"Membuat heat final");
+      createdId=h.id;
+      const qualified=candidates.slice(0,q);
+      const order=laneOrder(Number(state.meet.lane_count));
+      const lanes=qualified.map((x,index)=>({heat_id:h.id,lane_number:order[index],entry_id:x.lane.entry_id}));
+      const inserted=await db.from("swim_lanes").insert(lanes);
+      if(inserted.error)throw inserted.error;
+      msg("finalHeatMessage","Heat final berhasil dibuat dari "+q+" peserta terbaik.");
+      await loadData();
+    }catch(e){
+      if(createdId)await db.from("swim_heats").delete().eq("id",createdId);
+      msg("finalHeatMessage",fail(e),true);
+    }
+  }
+
   async function makeManualHeat(event){
     event.preventDefault();
     if(!allowed("can_manage_heats"))return;
@@ -407,6 +457,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#committeeEntryForm").addEventListener("submit",addCommitteeEntry);
   $("#autoHeatForm").addEventListener("submit",makeAutoHeats);
   $("#manualHeatForm").addEventListener("submit",makeManualHeat);
+  $("#finalHeatForm").addEventListener("submit",createFinalHeat);
   $("#manualLaneForm").addEventListener("submit",assignManualLane);
   $("#timeHeat").addEventListener("change",renderTimeEntry);
   $("#saveTimesBtn").addEventListener("click",saveTimes);
