@@ -339,7 +339,7 @@ $$;
 create or replace function public.swim_write_audit(p_meet_id uuid,p_action text,p_entity_type text,p_entity_id text,p_details jsonb default '{}'::jsonb)
 returns void language plpgsql security definer
 set search_path = public, auth, pg_temp
-as $
+as $$
 begin
   insert into public.swim_audit_logs(meet_id,actor_id,action,entity_type,entity_id,details)
   values(p_meet_id,auth.uid(),p_action,p_entity_type,p_entity_id,coalesce(p_details,'{}'::jsonb));
@@ -717,7 +717,7 @@ begin
     raise exception 'Heat, nomor lomba, dan sesi harus berasal dari kejuaraan yang sama';
   end if;
   return new;
-end $;
+end $$;
 drop trigger if exists swim_heat_links_guard on public.swim_heats;
 create trigger swim_heat_links_guard before insert or update on public.swim_heats
 for each row execute function public.swim_validate_heat_links();
