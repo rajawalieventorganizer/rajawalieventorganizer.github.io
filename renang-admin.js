@@ -61,9 +61,9 @@ document.addEventListener("DOMContentLoaded", () => {
     (allowDeactivate?'<button type="button" class="swim-mini-btn swim-mini-muted" data-toggle="'+esc(kind)+'" data-id="'+esc(id)+'">Nonaktifkan</button>':'')+'</div>';
   const logAction = async (action, entity, entityId, details={}) => {
     if(!state.meetId) return;
-    const {error}=await db.from("swim_audit_logs").insert({
-      meet_id:state.meetId,actor_id:state.user?.id,action,entity_type:entity,
-      entity_id:String(entityId ?? ""),details
+    const {error}=await db.rpc("swim_log",{
+      p_meet_id:state.meetId,p_action:action,p_entity_type:entity,
+      p_entity_id:String(entityId ?? ""),p_details:details
     });
     if(error) console.warn("Audit log tidak tersimpan:",error.message);
   };
