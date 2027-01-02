@@ -1,6 +1,19 @@
 -- RAJAWALI SWIMMING CHAMPIONSHIP
 -- Migration terpisah; tidak mengubah tabel event umum REO.
 -- Jalankan satu kali pada Supabase SQL Editor setelah meninjau backup.
+-- BAGIAN I. PEMERIKSAAN AWAL
+do $preflight$
+declare v_table regclass; v_type text;
+begin
+ v_table:=to_regclass('public.organizer_admins');
+ if v_table is null then raise exception 'PREFLIGHT GAGAL: public.organizer_admins tidak ditemukan.'; end if;
+ select format_type(a.atttypid,a.atttypmod) into v_type from pg_attribute a where a.attrelid=v_table and a.attname='user_id' and not a.attisdropped;
+ if v_type is null then raise exception 'PREFLIGHT GAGAL: organizer_admins.user_id tidak ditemukan.'; end if;
+ if v_type<>'uuid' then raise exception 'PREFLIGHT GAGAL: organizer_admins.user_id harus uuid, ditemukan %.',v_type; end if;
+ raise notice 'PREFLIGHT LULUS: organizer_admins.user_id bertipe uuid.';
+end
+$preflight$;
+
 begin;
 
 create extension if not exists pgcrypto;
@@ -447,19 +460,19 @@ using (public.swim_is_admin()) with check (public.swim_is_admin());
 -- Data master global hanya terbaca bagi admin atau panitia yang memiliki entry terkait.
 drop policy if exists swim_clubs_read on public.swim_clubs;
 create policy swim_clubs_read on public.swim_clubs for select to authenticated
-using (public.swim_is_admin() or exists(select 1 from public.swim_committee_members cm where cm.user_id=auth.uid() and cm.is_active and cm.can_manage_entries) or exists(select 1 from public.swim_entries e where e.athlete_id in (select a.id from public.swim_athletes a where a.club_id=swim_clubs.id) and public.swim_can_access_meet(e.meet_id)));
+using (public.swim_is_admin() or exists(select 1 from public.swim_entries e join public.swim_athletes a on a.id=e.athlete_id where a.club_id=swim_clubs.id and public.swim_can_access_meet(e.meet_id)));
 drop policy if exists swim_clubs_admin on public.swim_clubs;
 create policy swim_clubs_admin on public.swim_clubs for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
 drop policy if exists swim_schools_read on public.swim_schools;
 create policy swim_schools_read on public.swim_schools for select to authenticated
-using (public.swim_is_admin() or exists(select 1 from public.swim_committee_members cm where cm.user_id=auth.uid() and cm.is_active and cm.can_manage_entries) or exists(select 1 from public.swim_athletes a join public.swim_entries e on e.athlete_id=a.id where a.school_id=swim_schools.id and public.swim_can_access_meet(e.meet_id)));
+using (public.swim_is_admin() or exists(select 1 from public.swim_athletes a join public.swim_entries e on e.athlete_id=a.id where a.school_id=swim_schools.id and public.swim_can_access_meet(e.meet_id)));
 drop policy if exists swim_schools_admin on public.swim_schools;
 create policy swim_schools_admin on public.swim_schools for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
 drop policy if exists swim_athletes_read on public.swim_athletes;
 create policy swim_athletes_read on public.swim_athletes for select to authenticated
-using (public.swim_is_admin() or exists(select 1 from public.swim_committee_members cm where cm.user_id=auth.uid() and cm.is_active and cm.can_manage_entries) or exists(select 1 from public.swim_entries e where e.athlete_id=swim_athletes.id and public.swim_can_access_meet(e.meet_id)));
+using (public.swim_is_admin() or exists(select 1 from public.swim_entries e where e.athlete_id=swim_athletes.id and public.swim_can_access_meet(e.meet_id)));
 drop policy if exists swim_athletes_admin on public.swim_athletes;
 create policy swim_athletes_admin on public.swim_athletes for all to authenticated using(public.swim_is_admin()) with check(public.swim_is_admin());
 
@@ -805,3 +818,31 @@ grant update (time_ms,result_status,dsq_reason,notes)
   on public.swim_results to authenticated;
 
 commit;
+
+-- BAGIAN III. PENGUJIAN AKHIR
+do $final_test$
+declare
+ expected text[]:=array['swim_meets','swim_clubs','swim_schools','swim_athletes','swim_age_groups','swim_events','swim_sessions','swim_session_events','swim_entries','swim_heats','swim_lanes','swim_results','swim_committee_members','swim_import_batches','swim_medals','swim_audit_logs','swim_publication_logs'];
+ nm text; missing text[]:='{}'; no_rls text[]:='{}'; no_views text[]:='{}'; policies integer; funcs integer; triggers integer;
+begin
+ foreach nm in array expected loop
+  if to_regclass('public.'||nm) is null then missing:=array_append(missing,nm); end if;
+  if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname=nm and c.relrowsecurity) then no_rls:=array_append(no_rls,nm); end if;
+ end loop;
+ if cardinality(missing)>0 then raise exception 'UJI GAGAL: tabel hilang %',array_to_string(missing,','); end if;
+ if cardinality(no_rls)>0 then raise exception 'UJI GAGAL: RLS tidak aktif %',array_to_string(no_rls,','); end if;
+ foreach nm in array array['swim_public_meets','swim_public_schedule','swim_public_participants','swim_public_results','swim_public_medals'] loop
+  if to_regclass('public.'||nm) is null then no_views:=array_append(no_views,nm); end if;
+ end loop;
+ if cardinality(no_views)>0 then raise exception 'UJI GAGAL: view hilang %',array_to_string(no_views,','); end if;
+ select count(*) into funcs from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=any(array['swim_is_admin','swim_can_access_meet','swim_has_permission','swim_log','swim_verify_result','swim_approve_result','swim_publish_meet_results','swim_recalculate_medals','swim_validate_result_links','swim_stamp_result']);
+ if funcs<10 then raise exception 'UJI GAGAL: fungsi inti % dari 10.',funcs; end if;
+ select count(*) into triggers from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and not t.tgisinternal and ((c.relname='swim_results' and t.tgname in ('swim_result_links_guard','swim_result_stamp')) or (c.relname='swim_entries' and t.tgname='swim_entry_event_guard') or (c.relname='swim_lanes' and t.tgname='swim_lane_entry_guard'));
+ if triggers<4 then raise exception 'UJI GAGAL: trigger validasi % dari 4.',triggers; end if;
+ select count(*) into policies from pg_policies where schemaname='public' and tablename=any(expected);
+ if policies<17 then raise exception 'UJI GAGAL: policy RLS hanya %.',policies; end if;
+ if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='organizer_admins' and column_name='user_id' and data_type='uuid') then raise exception 'UJI GAGAL: dependensi admin REO tidak valid.'; end if;
+ if not (exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='verified_at') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='approved_at') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='publication_status')) then raise exception 'UJI GAGAL: kolom workflow hasil tidak lengkap.'; end if;
+ raise notice 'UJI LULUS: 17 tabel, RLS aktif, % policy, % fungsi inti, % trigger kritis, 5 view publik.',policies,funcs,triggers;
+end
+$final_test$;
