@@ -528,8 +528,18 @@ drop policy if exists swim_results_update on public.swim_results;
 -- Petugas pencatat hanya dapat memperbarui input waktu. Verifikasi/persetujuan
 -- dilakukan melalui RPC SECURITY DEFINER sehingga tidak dapat dipalsukan lewat browser.
 create policy swim_results_update on public.swim_results for update to authenticated
-using(public.swim_has_permission(meet_id,'record_times'))
-with check(public.swim_has_permission(meet_id,'record_times'));
+-- Petugas hanya boleh mengubah baris yang belum diverifikasi dan belum disetujui.
+-- RPC SECURITY DEFINER tetap dapat melakukan pencabutan verifikasi/persetujuan.
+using(
+  public.swim_has_permission(meet_id,'record_times')
+  and verified_at is null
+  and approved_at is null
+)
+with check(
+  public.swim_has_permission(meet_id,'record_times')
+  and verified_at is null
+  and approved_at is null
+);
 
 drop policy if exists swim_committee_read on public.swim_committee_members;
 create policy swim_committee_read on public.swim_committee_members for select to authenticated
@@ -737,6 +747,33 @@ drop trigger if exists swim_lane_entry_guard on public.swim_lanes;
 create trigger swim_lane_entry_guard before insert or update on public.swim_lanes
 for each row execute function public.swim_validate_lane_entry();
 
+-- Pastikan hasil tidak dapat menghubungkan meet/event/heat/lane/entry yang berbeda.
+create or replace function public.swim_validate_result_links()
+returns trigger language plpgsql set search_path=public,pg_temp as $
+declare
+  v_meet_id uuid;
+  v_event_id uuid;
+  v_lane_heat_id uuid;
+  v_entry_event_id uuid;
+begin
+  select h.meet_id,h.event_id,l.heat_id,en.event_id
+    into v_meet_id,v_event_id,v_lane_heat_id,v_entry_event_id
+  from public.swim_heats h
+  join public.swim_lanes l on l.id=new.lane_id
+  join public.swim_entries en on en.id=l.entry_id
+  where h.id=new.heat_id;
+  if v_meet_id is null
+     or new.meet_id<>v_meet_id
+     or new.event_id<>v_event_id
+     or v_lane_heat_id<>new.heat_id
+     or v_entry_event_id<>v_event_id then
+    raise exception 'Hasil, heat, lintasan, dan pendaftaran harus berasal dari nomor lomba dan kejuaraan yang sama';
+  end if;
+  return new;
+end $;
+drop trigger if exists swim_result_links_guard on public.swim_results;
+create trigger swim_result_links_guard before insert or update on public.swim_results
+for each row execute function public.swim_validate_result_links();
 
 -- Batasi kolom hasil yang boleh ditulis langsung oleh petugas pencatat waktu.
 -- Kolom verifikasi, persetujuan, dan publikasi hanya diubah oleh RPC di atas.
