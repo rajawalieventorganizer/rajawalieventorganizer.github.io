@@ -857,6 +857,12 @@ begin
  if triggers<5 then raise exception 'UJI GAGAL: trigger validasi % dari 5.',triggers; end if;
  select count(*) into policies from pg_policies where schemaname='public' and tablename=any(expected);
  if policies<17 then raise exception 'UJI GAGAL: policy RLS hanya %.',policies; end if;
+ if has_table_privilege('authenticated','public.swim_audit_logs','INSERT') then
+  raise exception 'UJI GAGAL: authenticated masih memiliki hak INSERT langsung ke audit log.';
+ end if;
+ if not has_function_privilege('authenticated','public.swim_log(uuid,text,text,text,jsonb)','EXECUTE') then
+  raise exception 'UJI GAGAL: RPC audit log tidak dapat dipanggil Master Admin.';
+ end if;
  if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='organizer_admins' and column_name='user_id' and data_type='uuid') then raise exception 'UJI GAGAL: dependensi admin REO tidak valid.'; end if;
  if not (exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='verified_at') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='approved_at') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='publication_status')) then raise exception 'UJI GAGAL: kolom workflow hasil tidak lengkap.'; end if;
  raise notice 'UJI LULUS: 17 tabel, RLS aktif, % policy, % fungsi inti, % trigger kritis, 5 view publik.',policies,funcs,triggers;
