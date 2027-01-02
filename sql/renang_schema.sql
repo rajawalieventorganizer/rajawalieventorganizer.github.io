@@ -325,8 +325,8 @@ returns void language plpgsql security definer
 set search_path = public, auth, pg_temp
 as $$
 begin
-  if not public.swim_can_access_meet(p_meet_id) then
-    raise exception 'Akses kejuaraan tidak diizinkan';
+  if not public.swim_is_admin() then
+    raise exception 'Hanya Master Admin yang dapat menulis audit log melalui fungsi ini';
   end if;
   insert into public.swim_audit_logs(meet_id,actor_id,action,entity_type,entity_id,details)
   values(p_meet_id,auth.uid(),p_action,p_entity_type,p_entity_id,coalesce(p_details,'{}'::jsonb));
@@ -413,7 +413,7 @@ $$;
 revoke all on function public.swim_is_admin() from public;
 revoke all on function public.swim_can_access_meet(uuid) from public;
 revoke all on function public.swim_has_permission(uuid,text) from public;
-revoke all on function public.swim_log(uuid,text,text,text,jsonb) from public;
+revoke all on function public.swim_log(uuid,text,text,text,jsonb) from public,anon;
 revoke all on function public.swim_verify_result(uuid,boolean,text) from public;
 revoke all on function public.swim_approve_result(uuid,boolean,text) from public;
 revoke all on function public.swim_publish_meet_results(uuid,boolean,text) from public;
@@ -447,7 +447,6 @@ grant select,insert,update,delete on public.swim_meets,public.swim_clubs,public.
   public.swim_committee_members,public.swim_import_batches
 to authenticated;
 grant select on public.swim_results,public.swim_medals,public.swim_audit_logs,public.swim_publication_logs to authenticated;
-grant insert on public.swim_audit_logs to authenticated;
 
 -- Kejuaraan: publik hanya dapat melihat yang dibuka untuk publik dan bukan draft.
 drop policy if exists swim_meets_read on public.swim_meets;
@@ -573,8 +572,6 @@ create policy swim_medals_admin on public.swim_medals for all to authenticated u
 
 drop policy if exists swim_audit_read on public.swim_audit_logs;
 create policy swim_audit_read on public.swim_audit_logs for select to authenticated using(public.swim_is_admin());
-drop policy if exists swim_audit_insert on public.swim_audit_logs;
-create policy swim_audit_insert on public.swim_audit_logs for insert to authenticated with check(public.swim_can_access_meet(meet_id));
 
 drop policy if exists swim_publication_read on public.swim_publication_logs;
 create policy swim_publication_read on public.swim_publication_logs for select to authenticated using(public.swim_can_access_meet(meet_id));
