@@ -84,6 +84,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const { data, error } = await db.from("events").select("*").order("created_at", { ascending: false });
     if (error) { eventList.innerHTML = `<div class="empty-state">Gagal memuat: ${esc(error.message)}</div>`; return; }
     currentEvents = data || [];
+    const eventFilter = $("#registrant-event-filter");
+    if (eventFilter) {
+      const previousEvent = eventFilter.value;
+      eventFilter.innerHTML = '<option value="">Semua event</option>' + currentEvents.map(event => `<option value="${esc(event.id)}">${esc(event.title)}</option>`).join("");
+      if (currentEvents.some(event => event.id === previousEvent)) eventFilter.value = previousEvent;
+    }
 
     // Hitung ORANG/PESERTA dari tabel participants, dipisahkan berdasarkan event_id.
     // Tabel registrations berisi formulir pendaftaran, bukan jumlah individu peserta.
