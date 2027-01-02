@@ -690,6 +690,25 @@ drop trigger if exists swim_session_event_guard on public.swim_session_events;
 create trigger swim_session_event_guard before insert or update on public.swim_session_events
 for each row execute function public.swim_validate_session_event();
 
+-- Pastikan heat, event, dan sesi berada pada kejuaraan yang sama.
+create or replace function public.swim_validate_heat_links()
+returns trigger language plpgsql set search_path=public,pg_temp as $
+declare v_event_meet uuid; v_session_meet uuid;
+begin
+  select meet_id into v_event_meet from public.swim_events where id=new.event_id;
+  if new.session_id is not null then
+    select meet_id into v_session_meet from public.swim_sessions where id=new.session_id;
+  end if;
+  if v_event_meet is null or v_event_meet<>new.meet_id
+     or (new.session_id is not null and (v_session_meet is null or v_session_meet<>new.meet_id)) then
+    raise exception 'Heat, nomor lomba, dan sesi harus berasal dari kejuaraan yang sama';
+  end if;
+  return new;
+end $;
+drop trigger if exists swim_heat_links_guard on public.swim_heats;
+create trigger swim_heat_links_guard before insert or update on public.swim_heats
+for each row execute function public.swim_validate_heat_links();
+
 -- Relasi silang meet/event/age group dan lane/entry dijaga trigger agar tidak ada data lintas kejuaraan.
 create or replace function public.swim_validate_event_age_group()
 returns trigger language plpgsql set search_path=public,pg_temp as $$
@@ -832,10 +851,10 @@ begin
   if to_regclass('public.'||nm) is null then no_views:=array_append(no_views,nm); end if;
  end loop;
  if cardinality(no_views)>0 then raise exception 'UJI GAGAL: view hilang %',array_to_string(no_views,','); end if;
- select count(*) into funcs from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=any(array['swim_is_admin','swim_can_access_meet','swim_has_permission','swim_log','swim_verify_result','swim_approve_result','swim_publish_meet_results','swim_recalculate_medals','swim_validate_result_links','swim_stamp_result']);
- if funcs<10 then raise exception 'UJI GAGAL: fungsi inti % dari 10.',funcs; end if;
- select count(*) into triggers from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and not t.tgisinternal and ((c.relname='swim_results' and t.tgname in ('swim_result_links_guard','swim_result_stamp')) or (c.relname='swim_entries' and t.tgname='swim_entry_event_guard') or (c.relname='swim_lanes' and t.tgname='swim_lane_entry_guard'));
- if triggers<4 then raise exception 'UJI GAGAL: trigger validasi % dari 4.',triggers; end if;
+ select count(*) into funcs from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=any(array['swim_is_admin','swim_can_access_meet','swim_has_permission','swim_log','swim_verify_result','swim_approve_result','swim_publish_meet_results','swim_recalculate_medals','swim_validate_result_links','swim_stamp_result','swim_validate_heat_links']);
+ if funcs<11 then raise exception 'UJI GAGAL: fungsi inti % dari 11.',funcs; end if;
+ select count(*) into triggers from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and not t.tgisinternal and ((c.relname='swim_results' and t.tgname in ('swim_result_links_guard','swim_result_stamp')) or (c.relname='swim_entries' and t.tgname='swim_entry_event_guard') or (c.relname='swim_lanes' and t.tgname='swim_lane_entry_guard') or (c.relname='swim_heats' and t.tgname='swim_heat_links_guard'));
+ if triggers<5 then raise exception 'UJI GAGAL: trigger validasi % dari 5.',triggers; end if;
  select count(*) into policies from pg_policies where schemaname='public' and tablename=any(expected);
  if policies<17 then raise exception 'UJI GAGAL: policy RLS hanya %.',policies; end if;
  if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='organizer_admins' and column_name='user_id' and data_type='uuid') then raise exception 'UJI GAGAL: dependensi admin REO tidak valid.'; end if;
