@@ -6,7 +6,15 @@ do $preflight$
 declare v_table regclass; v_type text;
 begin
  v_table:=to_regclass('public.organizer_admins');
- if v_table is null then raise exception 'PREFLIGHT GAGAL: public.organizer_admins tidak ditemukan.'; end if;
+ -- Project staging yang masih kosong belum memiliki tabel admin REO.
+ -- Buat tabel kompatibilitas minimal hanya jika tabel tersebut belum ada.
+ -- Pada database REO yang sudah memiliki tabel ini, struktur existing tidak diubah.
+ if v_table is null then
+  execute 'create table public.organizer_admins (user_id uuid primary key references auth.users(id) on delete cascade)';
+  execute 'alter table public.organizer_admins enable row level security';
+  v_table:=to_regclass('public.organizer_admins');
+  raise notice 'PREFLIGHT: tabel organizer_admins minimal dibuat untuk staging. Tambahkan UUID pengguna Auth penguji sebagai admin setelah migrasi.';
+ end if;
  select format_type(a.atttypid,a.atttypmod) into v_type from pg_attribute a where a.attrelid=v_table and a.attname='user_id' and not a.attisdropped;
  if v_type is null then raise exception 'PREFLIGHT GAGAL: organizer_admins.user_id tidak ditemukan.'; end if;
  if v_type<>'uuid' then raise exception 'PREFLIGHT GAGAL: organizer_admins.user_id harus uuid, ditemukan %.',v_type; end if;
