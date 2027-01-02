@@ -762,7 +762,7 @@ for each row execute function public.swim_validate_lane_entry();
 
 -- Pastikan hasil tidak dapat menghubungkan meet/event/heat/lane/entry yang berbeda.
 create or replace function public.swim_validate_result_links()
-returns trigger language plpgsql set search_path=public,pg_temp as $
+returns trigger language plpgsql set search_path=public,pg_temp as $$
 declare
   v_meet_id uuid;
   v_event_id uuid;
@@ -783,7 +783,7 @@ begin
     raise exception 'Hasil, heat, lintasan, dan pendaftaran harus berasal dari nomor lomba dan kejuaraan yang sama';
   end if;
   return new;
-end $;
+end $$;
 drop trigger if exists swim_result_links_guard on public.swim_results;
 create trigger swim_result_links_guard before insert or update on public.swim_results
 for each row execute function public.swim_validate_result_links();
