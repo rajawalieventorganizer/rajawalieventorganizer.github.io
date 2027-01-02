@@ -334,6 +334,19 @@ end;
 $$;
 
 -- Validasi dan persetujuan hasil.
+-- Audit internal dipanggil oleh RPC workflow SECURITY DEFINER.
+-- Tidak diberi EXECUTE kepada role aplikasi agar pengguna tidak dapat memalsukan log.
+create or replace function public.swim_write_audit(p_meet_id uuid,p_action text,p_entity_type text,p_entity_id text,p_details jsonb default '{}'::jsonb)
+returns void language plpgsql security definer
+set search_path = public, auth, pg_temp
+as $
+begin
+  insert into public.swim_audit_logs(meet_id,actor_id,action,entity_type,entity_id,details)
+  values(p_meet_id,auth.uid(),p_action,p_entity_type,p_entity_id,coalesce(p_details,'{}'::jsonb));
+end;
+$;
+revoke all on function public.swim_write_audit(uuid,text,text,text,jsonb) from public,anon,authenticated;
+
 create or replace function public.swim_verify_result(p_result_id uuid,p_verified boolean,p_reason text default null)
 returns void language plpgsql security definer
 set search_path = public, auth, pg_temp
@@ -352,7 +365,7 @@ begin
         notes = case when p_reason is not null and btrim(p_reason) <> '' then concat_ws(E'\n',notes,'Verifikasi: '||p_reason) else notes end,
         updated_at = now()
     where id=p_result_id;
-  perform public.swim_log(v_meet_id,case when p_verified then 'verify_result' else 'unverify_result' end,'swim_results',p_result_id::text,jsonb_build_object('reason',p_reason));
+  perform public.swim_write_audit(v_meet_id,case when p_verified then 'verify_result' else 'unverify_result' end,'swim_results',p_result_id::text,jsonb_build_object('reason',p_reason));
 end;
 $$;
 
@@ -376,7 +389,7 @@ begin
         publication_status = 'hidden',
         updated_at = now()
     where id=p_result_id;
-  perform public.swim_log(v_meet_id,case when p_approved then 'approve_result' else 'revoke_approval' end,'swim_results',p_result_id::text,jsonb_build_object('reason',p_reason));
+  perform public.swim_write_audit(v_meet_id,case when p_approved then 'approve_result' else 'revoke_approval' end,'swim_results',p_result_id::text,jsonb_build_object('reason',p_reason));
 end;
 $$;
 
@@ -405,7 +418,7 @@ begin
       values(p_meet_id,auth.uid(),'withdraw',p_reason);
   end if;
   perform public.swim_recalculate_medals(p_meet_id);
-  perform public.swim_log(p_meet_id,case when p_publish then 'publish_results' else 'withdraw_results' end,'swim_meet',p_meet_id::text,jsonb_build_object('rows',v_count,'reason',p_reason));
+  perform public.swim_write_audit(p_meet_id,case when p_publish then 'publish_results' else 'withdraw_results' end,'swim_meet',p_meet_id::text,jsonb_build_object('rows',v_count,'reason',p_reason));
   return v_count;
 end;
 $$;
@@ -851,7 +864,7 @@ begin
   if to_regclass('public.'||nm) is null then no_views:=array_append(no_views,nm); end if;
  end loop;
  if cardinality(no_views)>0 then raise exception 'UJI GAGAL: view hilang %',array_to_string(no_views,','); end if;
- select count(*) into funcs from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=any(array['swim_is_admin','swim_can_access_meet','swim_has_permission','swim_log','swim_verify_result','swim_approve_result','swim_publish_meet_results','swim_recalculate_medals','swim_validate_result_links','swim_stamp_result','swim_validate_heat_links']);
+ select count(*) into funcs from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=any(array['swim_is_admin','swim_can_access_meet','swim_has_permission','swim_log','swim_write_audit','swim_verify_result','swim_approve_result','swim_publish_meet_results','swim_recalculate_medals','swim_validate_result_links','swim_stamp_result','swim_validate_heat_links']);
  if funcs<11 then raise exception 'UJI GAGAL: fungsi inti % dari 11.',funcs; end if;
  select count(*) into triggers from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and not t.tgisinternal and ((c.relname='swim_results' and t.tgname in ('swim_result_links_guard','swim_result_stamp')) or (c.relname='swim_entries' and t.tgname='swim_entry_event_guard') or (c.relname='swim_lanes' and t.tgname='swim_lane_entry_guard') or (c.relname='swim_heats' and t.tgname='swim_heat_links_guard'));
  if triggers<5 then raise exception 'UJI GAGAL: trigger validasi % dari 5.',triggers; end if;
@@ -862,6 +875,9 @@ begin
  end if;
  if not has_function_privilege('authenticated','public.swim_log(uuid,text,text,text,jsonb)','EXECUTE') then
   raise exception 'UJI GAGAL: RPC audit log tidak dapat dipanggil Master Admin.';
+ end if;
+ if has_function_privilege('authenticated','public.swim_write_audit(uuid,text,text,text,jsonb)','EXECUTE') then
+  raise exception 'UJI GAGAL: fungsi audit internal tidak boleh dapat dipanggil langsung.';
  end if;
  if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='organizer_admins' and column_name='user_id' and data_type='uuid') then raise exception 'UJI GAGAL: dependensi admin REO tidak valid.'; end if;
  if not (exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='verified_at') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='approved_at') and exists(select 1 from information_schema.columns where table_schema='public' and table_name='swim_results' and column_name='publication_status')) then raise exception 'UJI GAGAL: kolom workflow hasil tidak lengkap.'; end if;
