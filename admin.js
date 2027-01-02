@@ -80,19 +80,47 @@ document.addEventListener("DOMContentLoaded", () => {
     return message;
   }
   async function loadEvents() {
-    eventList.innerHTML = '<div class="empty-state">Memuat event...</div>';
-    const [{ data, error }, { count: regCount }] = await Promise.all([
-      db.from("events").select("*").order("created_at", { ascending: false }),
-      db.from("registrations").select("*", { count: "exact", head: true })
-    ]);
+    eventList.innerHTML = '<div class="empty-state">Memuat event dan jumlah peserta...</div>';
+    const { data, error } = await db.from("events").select("*").order("created_at", { ascending: false });
     if (error) { eventList.innerHTML = `<div class="empty-state">Gagal memuat: ${esc(error.message)}</div>`; return; }
     currentEvents = data || [];
+
+    // Hitung ORANG/PESERTA dari tabel participants, dipisahkan berdasarkan event_id.
+    // Tabel registrations berisi formulir pendaftaran, bukan jumlah individu peserta.
+    const participantCounts = new Map();
+    let totalParticipants = 0;
+    try {
+      const counts = await Promise.all(currentEvents.map(async event => {
+        const result = await db.from("participants")
+          .select("id", { count: "exact", head: true })
+          .eq("event_id", event.id);
+        if (result.error) throw result.error;
+        return [event.id, result.count || 0];
+      }));
+      counts.forEach(([eventId, count]) => {
+        participantCounts.set(eventId, count);
+        totalParticipants += count;
+      });
+    } catch (countError) {
+      eventList.innerHTML = `<div class="empty-state">Event berhasil dimuat, tetapi jumlah peserta gagal dihitung: ${esc(countError.message)}. Periksa tabel participants dan kebijakan aksesnya.</div>`;
+      return;
+    }
+
     $("#stat-total").textContent = currentEvents.length;
     $("#stat-live").textContent = currentEvents.filter(x => x.status === "published").length;
     $("#stat-draft").textContent = currentEvents.filter(x => x.status === "draft").length;
-    $("#stat-reg").textContent = regCount || 0;
+    $("#stat-reg").textContent = totalParticipants.toLocaleString("id-ID");
     if (!currentEvents.length) { eventList.innerHTML = '<div class="empty-state">Belum ada event. Tekan “Buat Event” untuk memulai.</div>'; return; }
-    eventList.innerHTML = currentEvents.map(e => `<article class="admin-event-item"><div><h3>${esc(e.title)}</h3><p>${date(e.start_date)} · ${esc(e.venue || "Lokasi belum ditentukan")} · ${statusTag(e.status)}</p></div><div class="admin-actions"><button data-edit="${e.id}">Edit</button><a href="event.html?slug=${encodeURIComponent(e.slug)}" target="_blank">Lihat</a><button data-publish="${e.id}">${e.status === "published" ? "Jadikan Draft" : "Publikasikan"}</button><button class="danger" data-delete="${e.id}">Hapus</button></div></article>`).join("");
+    eventList.innerHTML = currentEvents.map(e => {
+      const count = participantCounts.get(e.id) || 0;
+      return `<article class="admin-event-item">
+        <div><h3>${esc(e.title)}</h3>
+          <p>${date(e.start_date)} · ${esc(e.venue || "Lokasi belum ditentukan")} · ${statusTag(e.status)}</p>
+          <p class="event-participant-count"><strong>${count.toLocaleString("id-ID")} peserta</strong> terdaftar pada event ini</p>
+        </div>
+        <div class="admin-actions"><button data-edit="${e.id}">Edit</button><a href="event.html?slug=${encodeURIComponent(e.slug)}" target="_blank">Lihat</a><button data-publish="${e.id}">${e.status === "published" ? "Jadikan Draft" : "Publikasikan"}</button><button class="danger" data-delete="${e.id}">Hapus</button></div>
+      </article>`;
+    }).join("");
   }
   eventList.addEventListener("click", async e => {
     const edit = e.target.dataset.edit, pub = e.target.dataset.publish, del = e.target.dataset.delete;
@@ -317,17 +345,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function loadRegistrants() {
     const box = $("#registrant-list"); box.textContent = "Memuat data...";
-    const { data, error } = await db.from("registrations").select("id,event_id,token,registrant_name,registration_type,team_name,payment_amount,payment_status,registration_status,created_at,events(title)").order("created_at", { ascending: false }).limit(300);
+    const eventId = $("#registrant-event-filter")?.value || "";
+    let query = db.from("registrations")
+      .select("id,event_id,token,registrant_name,registration_type,team_name,payment_amount,payment_status,registration_status,created_at,events(title)")
+      .order("created_at", { ascending: false }).limit(300);
+    if (eventId) query = query.eq("event_id", eventId);
+    const { data, error } = await query;
     if (error) { box.textContent = error.message; return; }
     window._registrations = data || []; renderRegistrants();
   }
   function renderRegistrants() {
     const q = ($("#registrant-search").value || "").toLowerCase();
-    const rows = (window._registrations || []).filter(r => [r.token, r.registrant_name, r.team_name].join(" ").toLowerCase().includes(q));
+    const selectedEvent = $("#registrant-event-filter")?.value || "";
+    const rows = (window._registrations || []).filter(r =>
+      (!selectedEvent || r.event_id === selectedEvent) &&
+      [r.token, r.registrant_name, r.team_name].join(" ").toLowerCase().includes(q)
+    );
     if (!rows.length) { $("#registrant-list").innerHTML = '<div class="empty-state">Belum ada pendaftar.</div>'; return; }
     $("#registrant-list").innerHTML = `<table class="data-table"><thead><tr><th>Event / Nama</th><th>Token</th><th>Biaya</th><th>Pembayaran</th><th>Pendaftaran</th><th>Aksi</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.events?.title || "Event")}</b><br>${esc(r.registrant_name || r.team_name || "Peserta")}</td><td>${esc(r.token)}</td><td>${money(r.payment_amount)}</td><td>${statusTag(r.payment_status)}</td><td>${statusTag(r.registration_status)}</td><td>${r.payment_status === "pending" ? `<button data-verify="${r.id}" class="btn btn-small btn-primary">Verifikasi Bayar</button>` : ""} ${r.registration_status === "pending" && (r.payment_status === "verified" || r.payment_status === "not_required") ? `<button data-approve="${r.id}" class="btn btn-small btn-primary">Setujui</button>` : ""} ${r.registration_status !== "rejected" && r.registration_status !== "approved" ? `<button data-reject="${r.id}" class="btn btn-small btn-ghost">Tolak</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
   }
   $("#registrant-search").addEventListener("input", renderRegistrants);
+  $("#registrant-event-filter")?.addEventListener("change", loadRegistrants);
   $("#registrant-list").addEventListener("click", async e => {
     const verify = e.target.dataset.verify, approve = e.target.dataset.approve, reject = e.target.dataset.reject, id = verify || approve || reject;
     if (!id) return; const row = (window._registrations || []).find(r => r.id === id); if (!row) return;
