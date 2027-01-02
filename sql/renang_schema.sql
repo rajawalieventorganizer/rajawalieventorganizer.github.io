@@ -344,7 +344,7 @@ begin
   insert into public.swim_audit_logs(meet_id,actor_id,action,entity_type,entity_id,details)
   values(p_meet_id,auth.uid(),p_action,p_entity_type,p_entity_id,coalesce(p_details,'{}'::jsonb));
 end;
-$;
+$$;
 revoke all on function public.swim_write_audit(uuid,text,text,text,jsonb) from public,anon,authenticated;
 
 create or replace function public.swim_verify_result(p_result_id uuid,p_verified boolean,p_reason text default null)
