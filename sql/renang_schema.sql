@@ -705,7 +705,7 @@ for each row execute function public.swim_validate_session_event();
 
 -- Pastikan heat, event, dan sesi berada pada kejuaraan yang sama.
 create or replace function public.swim_validate_heat_links()
-returns trigger language plpgsql set search_path=public,pg_temp as $
+returns trigger language plpgsql set search_path=public,pg_temp as $$
 declare v_event_meet uuid; v_session_meet uuid;
 begin
   select meet_id into v_event_meet from public.swim_events where id=new.event_id;
