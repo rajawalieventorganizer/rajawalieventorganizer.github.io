@@ -587,7 +587,7 @@ begin
   get diagnostics v_count = row_count;
   return v_count;
 end;
-$;
+$$;
 revoke all on function public.swim_recalculate_medals(uuid) from public;
 grant execute on function public.swim_recalculate_medals(uuid) to authenticated;
 
